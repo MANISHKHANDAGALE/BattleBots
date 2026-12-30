@@ -1,0 +1,24 @@
+# SawBlaze-inspired dustpan fork + sweeping overhead hammer-saw arm!
+hull = box(1.22, 1.06, 0.42, at=(-0.20,0,0.40)) | mat("p", color=(0.14,0.68,0.26), metallic=0.52, roughness=0.36)
+fork_l = box(0.98, 0.16, 0.10, at=(0.76,0.56,0.14)) | mat("d", color=(0.16,0.18,0.22), metallic=0.80, roughness=0.34)
+fork_r = fork_l | mirror("y")
+fork_m = box(0.92, 0.16, 0.10, at=(0.74,0,0.14)) | mat("g", color=(0.2,0.88,0.34), metallic=0.58, roughness=0.30)
+arm = box(0.18, 0.18, 1.08, at=(-0.10,0,0.92), rot=(0,26,0)) | mat("d", color=(0.16,0.18,0.22), metallic=0.80, roughness=0.32)
+saw = gear(16, m=0.04, h=0.06, bore=0.12) | rot(90,0,0) | move(0.28,0,1.36) | mat("c", color=(0.82,0.86,0.90), metallic=0.92, roughness=0.18)
+
+visor = box(0.16, 0.50, 0.14, at=(0.39, 0, 0.46)) | mat("visor", color=(0.04,0.04,0.05), metallic=0.2, roughness=0.6)
+eye_l = box(0.10, 0.16, 0.07, at=(0.44, 0.18, 0.46), rot=(-16, 12, -8)) | mat("eye", color=(0.3,1.0,0.4), emissive=(0.3,1.0,0.4), roughness=0.15)
+eye_r = eye_l | mirror("y")
+
+
+tire_fl = cyl(0.3, 0.24, segs=18, axis="y") | move(0.22, 0.68, 0.3) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_fl = cyl(0.174, 0.260, segs=14, axis="y") | move(0.22, 0.68, 0.3) | mat("rim", color=(0.14,0.68,0.26), metallic=0.72, roughness=0.30)
+
+tire_fr = cyl(0.3, 0.24, segs=18, axis="y") | move(0.22, -0.68, 0.3) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_fr = cyl(0.174, 0.260, segs=14, axis="y") | move(0.22, -0.68, 0.3) | mat("rim", color=(0.14,0.68,0.26), metallic=0.72, roughness=0.30)
+
+tire_rl = cyl(0.3, 0.24, segs=18, axis="y") | move(-0.58, 0.68, 0.3) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_rl = cyl(0.174, 0.260, segs=14, axis="y") | move(-0.58, 0.68, 0.3) | mat("rim", color=(0.14,0.68,0.26), metallic=0.72, roughness=0.30)
+
+tire_rr = cyl(0.3, 0.24, segs=18, axis="y") | move(-0.58, -0.68, 0.3) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_rr = cyl(0.174, 0.260, segs=14, axis="y") | move(-0.58, -0.68, 0.3) | mat("rim", color=(0.14,0.68,0.26), metallic=0.72, roughness=0.30)

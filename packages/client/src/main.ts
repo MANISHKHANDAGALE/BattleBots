@@ -1,0 +1,1758 @@
+import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import {
+  ARENA_LIST,
+  BACK_PARTS,
+  BODY_LIST,
+  DEFAULT_REMOTE_CONFIG,
+  FRONT_LIST,
+  LIVERY_LIST,
+  SIDE_PARTS,
+  STRINGS,
+  UPPER_LIST,
+  computeCustomWeaponStats,
+  computeStats,
+  createMatchState,
+  createTrainingState,
+  getDailyChallenge,
+  getPresetWeapon,
+  stepSimulation,
+  type ArenaId,
+  type BodyId,
+  type BotInput,
+  type BotLoadout,
+  type CustomWeaponSpec,
+  type FeedbackEvent,
+  type GarageId,
+  type Language,
+  type MatchPhase,
+  type SimulationState,
+  type Vec2,
+} from "@jugaad-wars/shared";
+import { buildArena } from "./arenaBuilder.js";
+import { SoundEngine } from "./audio.js";
+import { buildBotRig, syncBotRig, type BotRig } from "./botBuilder.js";
+import { crazyGames } from "./crazygames.js";
+import { FeedbackBus } from "./feedback.js";
+import { network } from "./network.js";
+
+interface Keybinds {
+  dash: string;
+  emp: string;
+  patch: string;
+  overdrive: string;
+  lock: string;
+}
+
+const DEFAULT_KEYBINDS: Keybinds = {
+  dash: " ",
+  emp: "q",
+  patch: "e",
+  overdrive: "r",
+  lock: "t",
+};
+
+type CameraPov = "wide" | "tpp" | "fpp";
+
+interface SaveData {
+  playerName: string;
+  scrap: number;
+  wins: number;
+  loadout: BotLoadout;
+  unlockedBodies: BodyId[];
+  unlockedLiveries: GarageId[];
+  arena: ArenaId;
+  lang: Language;
+  muted: boolean;
+  shakeScale: number; // 0..1 accessibility multiplier
+  cameraPov: CameraPov;
+  keybinds: Keybinds;
+}
+
+const CALLSIGN_WORDS = ["BAAGH", "TITAN", "VIPER", "KOBRA", "VORTEX", "NITRO", "SHAKTI", "STRIKER"];
+function makeDefaultCallsign(): string {
+  const w = CALLSIGN_WORDS[Math.floor(Math.random() * CALLSIGN_WORDS.length)];
+  const n = Math.floor(10 + Math.random() * 89);
+  return `${w}-${n}`;
+}
+
+const SAVE_KEY = "jugaad_wars_save_v3";
+
+function loadSave(): SaveData {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SaveData>;
+      if (parsed.loadout) {
+        return {
+          playerName: parsed.playerName?.trim() || makeDefaultCallsign(),
+          scrap: parsed.scrap ?? 120,
+          wins: parsed.wins ?? 0,
+          loadout: parsed.loadout,
+          unlockedBodies: parsed.unlockedBodies ?? ["lohar", "baagh", "gajraj", "mayura"],
+          unlockedLiveries: parsed.unlockedLiveries ?? ["agni", "bijli"],
+          arena: ARENA_LIST.some((a) => a.id === parsed.arena) ? (parsed.arena as ArenaId) : "mumbai_dockyard",
+          lang: parsed.lang === "hi" ? "hi" : "en",
+          muted: Boolean(parsed.muted),
+          shakeScale: typeof parsed.shakeScale === "number" ? parsed.shakeScale : 1.0,
+          cameraPov: parsed.cameraPov === "tpp" || parsed.cameraPov === "fpp" ? parsed.cameraPov : "wide",
+          keybinds: { ...DEFAULT_KEYBINDS, ...(parsed.keybinds ?? {}) },
+        };
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {
+    playerName: makeDefaultCallsign(),
+    scrap: 120,
+    wins: 0,
+    loadout: { body: "lohar", front: "phatak_wedge", upper: "aari_saw", garage: "agni" },
+    unlockedBodies: ["lohar"],
+    unlockedLiveries: ["agni", "bijli"],
+    arena: "mumbai_dockyard",
+    lang: "en",
+    muted: false,
+    shakeScale: 1.0,
+    cameraPov: "wide",
+    keybinds: { ...DEFAULT_KEYBINDS },
+  };
+}
+
+function persistSave(save: SaveData): void {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+  } catch {
+    // ignore
+  }
+}
+
+function formatKeyLabel(k: string): string {
+  if (k === " ") return "SPC";
+  if (k === "shift") return "SHF";
+  return k.toUpperCase().slice(0, 4);
+}
+
+// === DOM ===
+const canvas = document.getElementById("game-canvas") as HTMLCanvasElement;
+const floatingLayer = document.getElementById("floating-layer") as HTMLElement;
+const worldHpLayer = document.getElementById("world-hp-layer") as HTMLElement;
+
+const menuUI = document.getElementById("menu-ui") as HTMLElement;
+const garageUI = document.getElementById("garage-ui") as HTMLElement;
+const hudUI = document.getElementById("hud-ui") as HTMLElement;
+const gameoverUI = document.getElementById("gameover-ui") as HTMLElement;
+
+const mpModal = document.getElementById("mp-modal") as HTMLElement;
+const tutorialModal = document.getElementById("tutorial-modal") as HTMLElement;
+const controlsModal = document.getElementById("controls-modal") as HTMLElement;
+const byowModal = document.getElementById("byow-modal") as HTMLElement;
+const byowCanvas = document.getElementById("byow-canvas") as HTMLCanvasElement;
+const byowCtx = byowCanvas.getContext("2d")!;
+
+const arenaPillEl = document.getElementById("arena-pill")!;
+const scrapCountEl = document.getElementById("scrap-count")!;
+const winsCountEl = document.getElementById("wins-count")!;
+const camBtn = document.getElementById("cam-btn")!;
+const langBtn = document.getElementById("lang-btn")!;
+const muteBtn = document.getElementById("mute-btn")!;
+const taglineText = document.getElementById("tagline-text")!;
+const netStatusEl = document.getElementById("net-status")!;
+
+const menuArenaGridEl = document.getElementById("menu-arena-grid")!;
+const bodyOptionsEl = document.getElementById("body-options")!;
+const frontOptionsEl = document.getElementById("front-options")!;
+const upperOptionsEl = document.getElementById("upper-options")!;
+const sideOptionsEl = document.getElementById("side-options")!;
+const backOptionsEl = document.getElementById("back-options")!;
+const liveryOptionsEl = document.getElementById("livery-options")!;
+
+const buildArchetypeEl = document.getElementById("build-archetype")!;
+const buildGarageEl = document.getElementById("build-garage")!;
+const statHpEl = document.getElementById("stat-hp") as HTMLElement;
+const statSpeedEl = document.getElementById("stat-speed") as HTMLElement;
+const statPowerEl = document.getElementById("stat-power") as HTMLElement;
+const statWeightEl = document.getElementById("stat-weight") as HTMLElement;
+
+const matchTimerEl = document.getElementById("match-timer")!;
+const aliveCountEl = document.getElementById("alive-count")!;
+const botCardsEl = document.getElementById("bot-cards")!;
+const playerHpBar = document.getElementById("player-hp-bar") as HTMLElement;
+const playerHpNum = document.getElementById("player-hp-num")!;
+const playerChargeBar = document.getElementById("player-charge-bar") as HTMLElement;
+const playerChargeNum = document.getElementById("player-charge-num")!;
+
+const cdAtkEl = document.getElementById("cd-atk")!;
+const cdDashEl = document.getElementById("cd-dash")!;
+const cdEmpEl = document.getElementById("cd-emp")!;
+const cdPatchEl = document.getElementById("cd-patch")!;
+const cdSideEl = document.getElementById("cd-side")!;
+const abSideBtn = document.getElementById("ab-side")!;
+const cdItemEl = document.getElementById("cd-item")!;
+const abItemBtn = document.getElementById("ab-item")!;
+const killFeedEl = document.getElementById("kill-feed")!;
+const streakBannerEl = document.getElementById("streak-banner")!;
+const cdUltEl = document.getElementById("cd-ult")!;
+const abUltBtn = document.getElementById("ab-ult")!;
+
+const goTitleEl = document.getElementById("go-title")!;
+const goReasonEl = document.getElementById("go-reason")!;
+const goScoreboardEl = document.getElementById("go-scoreboard")!;
+const goRewardEl = document.getElementById("go-reward")!;
+const arenaBtn = document.getElementById("arena-btn")!;
+const lbListEl = document.getElementById("lb-list")!;
+const keybindListEl = document.getElementById("keybind-list")!;
+const shakeSlider = document.getElementById("shake-slider") as HTMLInputElement;
+const shakeValEl = document.getElementById("shake-val")!;
+
+// === STATE ===
+const save = loadSave();
+const sound = new SoundEngine();
+sound.muted = save.muted;
+sound.lang = save.lang;
+
+// === THREE.JS SETUP ===
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.02;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0f1928);
+scene.fog = new THREE.Fog(0x0f1928, 72, 210);
+
+// Studio PMREM + Dynamic CubeCamera Reflection Probe (reflects each stadium's REAL sky & neon!)
+const pmrem = new THREE.PMREMGenerator(renderer);
+const cubeRT = new THREE.WebGLCubeRenderTarget(128, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+const cubeCam = new THREE.CubeCamera(0.5, 120, cubeRT);
+cubeCam.position.set(0, 2.2, 0);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+function refreshDynamicEnvMap(): void {
+  const prevVis = previewRig.root.visible;
+  previewRig.root.visible = false;
+  cubeCam.update(renderer, scene);
+  const envRT = pmrem.fromCubemap(cubeRT.texture);
+  scene.environment = envRT.texture;
+  previewRig.root.visible = prevVis;
+}
+
+const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 260);
+camera.position.set(0, 14, 18);
+
+scene.add(new THREE.HemisphereLight(0xffe9c7, 0x162438, 1.05));
+const sun = new THREE.DirectionalLight(0xffe3b3, 1.55);
+sun.position.set(14, 26, 12);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.near = 2;
+sun.shadow.camera.far = 70;
+sun.shadow.camera.left = -24;
+sun.shadow.camera.right = 24;
+sun.shadow.camera.top = 24;
+sun.shadow.camera.bottom = -24;
+sun.shadow.bias = -0.0005;
+scene.add(sun);
+const rim = new THREE.DirectionalLight(0x00d1ff, 0.72);
+rim.position.set(-16, 10, -16);
+scene.add(rim);
+
+// Selective Half-Res Bloom (CPP look-dev: only emissive visors, neon walls, boost strips & sparks glow!)
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2)),
+  0.16,
+  0.34,
+  1.08
+);
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
+
+let arena = buildArena(save.arena);
+scene.add(arena.group);
+
+const aimReticle = new THREE.Mesh(
+  new THREE.RingGeometry(0.45, 0.58, 24),
+  new THREE.MeshBasicMaterial({ color: 0xffb830, side: THREE.DoubleSide, transparent: true, opacity: 0.72 })
+);
+aimReticle.rotation.x = -Math.PI / 2;
+aimReticle.position.y = 0.08;
+aimReticle.visible = false;
+scene.add(aimReticle);
+
+const lockRing = new THREE.Mesh(
+  new THREE.RingGeometry(1.38, 1.62, 6),
+  new THREE.MeshBasicMaterial({ color: 0xff3b30, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+);
+lockRing.rotation.x = -Math.PI / 2;
+lockRing.position.y = 0.1;
+lockRing.visible = false;
+scene.add(lockRing);
+
+const feedback = new FeedbackBus(scene, floatingLayer, sound);
+
+// === RUNTIME ===
+let phase: MatchPhase = "garage";
+let sim: SimulationState | null = null;
+let myBotId: string | null = null;
+const botRigs = new Map<string, BotRig>();
+const projMeshes = new Map<string, THREE.Mesh>();
+const projGeo = new THREE.SphereGeometry(0.32, 10, 10);
+
+let previewRig: BotRig = buildBotRig(save.loadout);
+previewRig.root.position.set(0, 0.22, 0);
+scene.add(previewRig.root);
+
+// Showroom Garage turntable pedestal with glowing amber ring
+const turntable = new THREE.Group();
+const pedBase = new THREE.Mesh(
+  new THREE.CylinderGeometry(2.15, 2.38, 0.22, 36),
+  new THREE.MeshStandardMaterial({ color: 0x1b2230, metalness: 0.72, roughness: 0.32 })
+);
+pedBase.position.y = 0.08;
+pedBase.receiveShadow = true;
+const pedRing = new THREE.Mesh(
+  new THREE.TorusGeometry(2.12, 0.055, 8, 48).rotateX(Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0xffb830 })
+);
+pedRing.position.y = 0.2;
+turntable.add(pedBase, pedRing);
+scene.add(turntable);
+
+// Persistent DOM caches
+interface WorldHpRefs {
+  root: HTMLDivElement;
+  fill: HTMLElement;
+  badge: HTMLDivElement;
+}
+interface HudCardRefs {
+  root: HTMLDivElement;
+  status: HTMLSpanElement;
+  fill: HTMLElement;
+}
+const worldHpRefs = new Map<string, WorldHpRefs>();
+const hudCardRefs = new Map<string, HudCardRefs>();
+const projTmpVec = new THREE.Vector3();
+
+// === INPUT ===
+const keys = new Set<string>();
+const pointerNdc = new THREE.Vector2(0, 0);
+const raycaster = new THREE.Raycaster();
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const aimHit = new THREE.Vector3();
+
+let mouseDown = false;
+let mouseHoldTime = 0;
+let queuedTapAttack = false;
+let queuedHeavyCharge = 0;
+let attackBufferTimer = 0;
+let dashBufferTimer = 0;
+let queuedDash = false;
+let queuedEmp = false;
+let queuedPatch = false;
+let queuedSideAction = false;
+let queuedUseItem = false;
+let queuedUlt = false;
+let streakTimer: number | null = null;
+
+function pushKillFeed(killer: string, victim: string, reason: string, streak: number): void {
+  const toast = document.createElement("div");
+  toast.className = "kf-toast";
+  toast.innerHTML = `<strong>${killer}</strong> KO'D ${victim} <span>[${reason.toUpperCase().replace("_", " ")}]</span>`;
+  killFeedEl.prepend(toast);
+  while (killFeedEl.children.length > 4) {
+    killFeedEl.lastElementChild?.remove();
+  }
+  window.setTimeout(() => {
+    toast.style.opacity = "0";
+    toast.style.transform = "translateX(20px)";
+    window.setTimeout(() => toast.remove(), 360);
+  }, 4200);
+
+  if (streak >= 2) {
+    const label = streak === 2 ? "DOUBLE KO!" : streak === 3 ? "HAT-TRICK!" : "UNSTOPPABLE!";
+    streakBannerEl.textContent = label;
+    streakBannerEl.classList.remove("hidden");
+    if (streakTimer !== null) window.clearTimeout(streakTimer);
+    streakTimer = window.setTimeout(() => streakBannerEl.classList.add("hidden"), 2200);
+  }
+}
+let lockedTargetId: string | null = null;
+let cinematicIntroTimer = 0; // Rocket League-style stadium swoop on match start!
+let steerYaw = 0;
+let chaseYaw = 0;
+let lastPointerX: number | null = null;
+let currentFov = 46;
+const tmpCamTarget = new THREE.Vector3();
+const tmpLookAt = new THREE.Vector3();
+let touchMoveX = 0;
+let touchMoveZ = 0;
+let touchAttack = false;
+let rebindingAction: keyof Keybinds | null = null;
+
+window.addEventListener("contextmenu", (e) => e.preventDefault());
+
+function toggleTargetLock(): void {
+  if (!sim || phase !== "battle") return;
+  if (lockedTargetId) {
+    lockedTargetId = null;
+    return;
+  }
+  const p = sim.bots.find((b) => b.isPlayer);
+  if (!p) return;
+  let bestId: string | null = null;
+  let bestD = Infinity;
+  for (const b of sim.bots) {
+    if (!b.alive || b.isPlayer) continue;
+    const d = Math.hypot(b.x - p.x, b.z - p.z);
+    if (d < bestD) {
+      bestD = d;
+      bestId = b.id;
+    }
+  }
+  lockedTargetId = bestId;
+}
+
+window.addEventListener("keydown", (e) => {
+  const k = e.key.toLowerCase();
+  if (rebindingAction) {
+    e.preventDefault();
+    save.keybinds[rebindingAction] = k;
+    rebindingAction = null;
+    persistSave(save);
+    renderKeybinds();
+    syncAbilityLabels();
+    return;
+  }
+  keys.add(k);
+  sound.unlock();
+  if (phase === "battle") {
+    if (k === "c") {
+      cycleCameraPov();
+    } else if (k === save.keybinds.dash || (save.keybinds.dash === " " && e.code === "Space")) {
+      e.preventDefault();
+      queuedDash = true;
+      dashBufferTimer = 0.16;
+    } else if (k === save.keybinds.emp) {
+      queuedEmp = true;
+    } else if (k === save.keybinds.patch) {
+      queuedPatch = true;
+    } else if (k === "f") {
+      queuedSideAction = true;
+    } else if (k === "g") {
+      queuedUseItem = true;
+    } else if (k === save.keybinds.overdrive) {
+      queuedUlt = true;
+    } else if (k === save.keybinds.lock && k !== "f") {
+      toggleTargetLock();
+    } else if (k === "escape") {
+      returnToMenu();
+    }
+  }
+});
+
+window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+window.addEventListener("pointermove", (e) => {
+  pointerNdc.x = (e.clientX / window.innerWidth) * 2 - 1;
+  pointerNdc.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  if (phase === "battle" && (save.cameraPov === "tpp" || save.cameraPov === "fpp")) {
+    const rawDx =
+      document.pointerLockElement === canvas
+        ? e.movementX
+        : lastPointerX !== null
+        ? e.clientX - lastPointerX
+        : 0;
+    lastPointerX = e.clientX;
+    // Clamp instead of dropping fast flicks so mouse-look NEVER freezes on quick turns!
+    const clampedDx = Math.max(-120, Math.min(120, rawDx));
+    steerYaw += clampedDx * 0.0055;
+  } else {
+    lastPointerX = e.clientX;
+  }
+});
+canvas.addEventListener("pointerdown", (e) => {
+  sound.unlock();
+  if (e.button === 2) {
+    toggleTargetLock();
+    return;
+  }
+  if (e.button === 0 && phase === "battle") {
+    // Enable seamless 360-degree mouse-look in TPP/FPP (ESC releases automatically!)
+    if ((save.cameraPov === "tpp" || save.cameraPov === "fpp") && document.pointerLockElement !== canvas) {
+      canvas.requestPointerLock?.();
+    }
+    mouseDown = true;
+    mouseHoldTime = 0;
+    // Zero-latency instant attack on click (feels 10x snappier!)
+    queuedTapAttack = true;
+    attackBufferTimer = 0.14;
+  }
+});
+window.addEventListener("pointerup", () => {
+  if (!mouseDown) return;
+  if (mouseHoldTime >= 0.34) {
+    queuedHeavyCharge = Math.min(1, mouseHoldTime / 0.72);
+    attackBufferTimer = 0.16;
+  }
+  mouseDown = false;
+  mouseHoldTime = 0;
+});
+window.addEventListener("resize", () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+  bloomPass.setSize(Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2));
+});
+
+// Ability & touch buttons
+document.getElementById("ab-atk")!.addEventListener("click", () => {
+  queuedTapAttack = true;
+  attackBufferTimer = 0.14;
+});
+document.getElementById("ab-dash")!.addEventListener("click", () => (queuedDash = true));
+document.getElementById("ab-emp")!.addEventListener("click", () => (queuedEmp = true));
+document.getElementById("ab-patch")!.addEventListener("click", () => (queuedPatch = true));
+abSideBtn.addEventListener("click", () => (queuedSideAction = true));
+abItemBtn.addEventListener("click", () => (queuedUseItem = true));
+abUltBtn.addEventListener("click", () => (queuedUlt = true));
+
+const joyZone = document.getElementById("joystick-zone")!;
+const joyKnob = document.getElementById("joystick-knob") as HTMLElement;
+let joyActive = false;
+joyZone.addEventListener("pointerdown", (e) => {
+  joyActive = true;
+  joyZone.setPointerCapture(e.pointerId);
+  updateJoystick(e);
+});
+joyZone.addEventListener("pointermove", (e) => {
+  if (joyActive) updateJoystick(e);
+});
+const resetJoy = () => {
+  joyActive = false;
+  touchMoveX = 0;
+  touchMoveZ = 0;
+  joyKnob.style.left = "34px";
+  joyKnob.style.top = "34px";
+};
+joyZone.addEventListener("pointerup", resetJoy);
+joyZone.addEventListener("pointercancel", resetJoy);
+function updateJoystick(e: PointerEvent): void {
+  const rect = joyZone.getBoundingClientRect();
+  let dx = e.clientX - (rect.left + rect.width / 2);
+  let dy = e.clientY - (rect.top + rect.height / 2);
+  const max = 38;
+  const d = Math.hypot(dx, dy);
+  if (d > max) {
+    dx = (dx / d) * max;
+    dy = (dy / d) * max;
+  }
+  joyKnob.style.left = `${34 + dx}px`;
+  joyKnob.style.top = `${34 + dy}px`;
+  touchMoveX = dx / max;
+  touchMoveZ = dy / max;
+}
+document.getElementById("t-atk")!.addEventListener("pointerdown", () => (touchAttack = true));
+document.getElementById("t-atk")!.addEventListener("pointerup", () => (touchAttack = false));
+document.getElementById("t-dash")!.addEventListener("pointerdown", () => (queuedDash = true));
+document.getElementById("t-emp")!.addEventListener("pointerdown", () => (queuedEmp = true));
+document.getElementById("t-ult")!.addEventListener("pointerdown", () => (queuedUlt = true));
+
+// === HELPERS ===
+function hideAllModals(): void {
+  mpModal.classList.add("hidden");
+  tutorialModal.classList.add("hidden");
+  controlsModal.classList.add("hidden");
+  byowModal.classList.add("hidden");
+}
+
+function cycleCameraPov(): void {
+  save.cameraPov = save.cameraPov === "wide" ? "tpp" : save.cameraPov === "tpp" ? "fpp" : "wide";
+  if (sim && (save.cameraPov === "tpp" || save.cameraPov === "fpp")) {
+    const p = sim.bots.find((b) => b.isPlayer);
+    if (p) {
+      steerYaw = p.angle;
+      chaseYaw = p.angle;
+    }
+  }
+  camBtn.textContent = save.cameraPov.toUpperCase();
+  persistSave(save);
+}
+
+function refreshHeader(): void {
+  scrapCountEl.textContent = String(save.scrap);
+  winsCountEl.textContent = String(save.wins);
+  camBtn.textContent = save.cameraPov.toUpperCase();
+  langBtn.textContent = save.lang.toUpperCase();
+  muteBtn.textContent = save.muted ? "MUTE" : "SFX";
+  taglineText.textContent = STRINGS[save.lang].tagline;
+  const arenaMeta = ARENA_LIST.find((a) => a.id === save.arena) ?? ARENA_LIST[0];
+  arenaPillEl.textContent = `${arenaMeta.name} • ${arenaMeta.terrain.toUpperCase()}`;
+  arenaBtn.textContent = arenaMeta.short;
+}
+
+function syncAbilityLabels(): void {
+  document.getElementById("lbl-dash")!.textContent = formatKeyLabel(save.keybinds.dash);
+  document.getElementById("lbl-emp")!.textContent = formatKeyLabel(save.keybinds.emp);
+  document.getElementById("lbl-patch")!.textContent = formatKeyLabel(save.keybinds.patch);
+  document.getElementById("lbl-ult")!.textContent = formatKeyLabel(save.keybinds.overdrive);
+}
+
+function switchArena(nextArena: ArenaId): void {
+  save.arena = nextArena;
+  scene.remove(arena.group);
+  arena = buildArena(nextArena);
+  scene.add(arena.group);
+  refreshDynamicEnvMap();
+  refreshHeader();
+  persistSave(save);
+}
+
+function rebuildPreview(): void {
+  scene.remove(previewRig.root);
+  previewRig = buildBotRig(save.loadout);
+  previewRig.root.position.set(0, 0.22, 0);
+  previewRig.root.visible = phase === "garage";
+  turntable.visible = phase === "garage";
+  scene.add(previewRig.root);
+
+  const s = computeStats(save.loadout);
+  buildArchetypeEl.textContent = s.archetype.toUpperCase();
+  buildGarageEl.textContent = save.loadout.garage.toUpperCase();
+  statHpEl.style.width = `${Math.min(100, (s.maxHp / 185) * 100)}%`;
+  statSpeedEl.style.width = `${Math.min(100, (s.speed / 16) * 100)}%`;
+  statPowerEl.style.width = `${Math.min(100, (s.damage / 1.8) * 100)}%`;
+  statWeightEl.style.width = `${Math.min(100, (s.mass / 1.85) * 100)}%`;
+  persistSave(save);
+}
+
+let activeModeLabel: string | undefined;
+
+function renderArenaPicker(): void {
+  menuArenaGridEl.innerHTML = "";
+  for (const a of ARENA_LIST) {
+    const btn = document.createElement("button");
+    btn.className = `arena-chip${save.arena === a.id ? " active" : ""}`;
+    btn.innerHTML = `<strong>${a.short}</strong><span>${a.terrain}</span>`;
+    btn.onclick = () => {
+      sound.unlock();
+      switchArena(a.id);
+      renderArenaPicker();
+      sound.play("pad_pickup");
+    };
+    menuArenaGridEl.appendChild(btn);
+  }
+}
+
+function renderGarageOptions(): void {
+
+  bodyOptionsEl.innerHTML = "";
+  for (const part of BODY_LIST) {
+    const owned = save.unlockedBodies.includes(part.id);
+    const cost = part.cost ?? 0;
+    const btn = document.createElement("button");
+    btn.className = `opt-btn${save.loadout.body === part.id ? " active" : ""}`;
+    btn.innerHTML = `<strong>${part.name.split(" ")[0]}</strong><span>${owned ? part.tagline : `${cost} SCRAP`}</span>`;
+    btn.onclick = () => {
+      sound.unlock();
+      if (!owned) {
+        if (save.scrap < cost) {
+          sound.play("defeat");
+          return;
+        }
+        save.scrap -= cost;
+        save.unlockedBodies.push(part.id);
+        refreshHeader();
+      }
+      save.loadout.presetId = undefined;
+      save.loadout.body = part.id;
+      renderGarageOptions();
+      rebuildPreview();
+      sound.play(owned ? "pad_pickup" : "launch_perfect");
+    };
+    bodyOptionsEl.appendChild(btn);
+  }
+
+  frontOptionsEl.innerHTML = "";
+  for (const part of FRONT_LIST) {
+    const btn = document.createElement("button");
+    btn.className = `opt-btn${save.loadout.front === part.id ? " active" : ""}`;
+    btn.innerHTML = `<strong>${part.name}</strong><span>${part.tagline}</span>`;
+    btn.onclick = () => {
+      sound.unlock();
+      save.loadout.presetId = undefined;
+      save.loadout.front = part.id;
+      renderGarageOptions();
+      rebuildPreview();
+      sound.play("pad_pickup");
+    };
+    frontOptionsEl.appendChild(btn);
+  }
+
+  upperOptionsEl.innerHTML = "";
+  for (const part of UPPER_LIST) {
+    const btn = document.createElement("button");
+    btn.className = `opt-btn${save.loadout.upper === part.id ? " active" : ""}`;
+    btn.innerHTML = `<strong>${part.name}</strong><span>${part.tagline}</span>`;
+    btn.onclick = () => {
+      sound.unlock();
+      save.loadout.presetId = undefined;
+      save.loadout.upper = part.id;
+      renderGarageOptions();
+      rebuildPreview();
+      sound.play("pad_pickup");
+    };
+    upperOptionsEl.appendChild(btn);
+  }
+
+  sideOptionsEl.innerHTML = "";
+  for (const part of SIDE_PARTS) {
+    const btn = document.createElement("button");
+    btn.className = `opt-btn${(save.loadout.side ?? "none") === part.id ? " active" : ""}`;
+    btn.innerHTML = `<strong>${part.name}</strong><span>${part.tagline}</span>`;
+    btn.onclick = () => {
+      sound.unlock();
+      save.loadout.side = part.id;
+      renderGarageOptions();
+      rebuildPreview();
+      sound.play("pad_pickup");
+    };
+    sideOptionsEl.appendChild(btn);
+  }
+
+  backOptionsEl.innerHTML = "";
+  for (const part of BACK_PARTS) {
+    const btn = document.createElement("button");
+    btn.className = `opt-btn${(save.loadout.back ?? "none") === part.id ? " active" : ""}`;
+    btn.innerHTML = `<strong>${part.name}</strong><span>${part.tagline}</span>`;
+    btn.onclick = () => {
+      sound.unlock();
+      save.loadout.back = part.id;
+      renderGarageOptions();
+      rebuildPreview();
+      sound.play("pad_pickup");
+    };
+    backOptionsEl.appendChild(btn);
+  }
+
+  liveryOptionsEl.innerHTML = "";
+  for (const liv of LIVERY_LIST) {
+    const owned = save.unlockedLiveries.includes(liv.id);
+    const btn = document.createElement("button");
+    btn.className = `swatch${save.loadout.garage === liv.id ? " active" : ""}`;
+    btn.style.background = `linear-gradient(135deg, ${liv.primary} 60%, ${liv.trim} 100%)`;
+    btn.style.opacity = owned ? "1" : "0.62";
+    btn.textContent = owned ? liv.name : `${liv.cost}S`;
+    btn.onclick = () => {
+      sound.unlock();
+      if (!owned) {
+        if (save.scrap < liv.cost) {
+          sound.play("defeat");
+          return;
+        }
+        save.scrap -= liv.cost;
+        save.unlockedLiveries.push(liv.id);
+        refreshHeader();
+      }
+      save.loadout.presetId = undefined;
+      save.loadout.garage = liv.id;
+      renderGarageOptions();
+      rebuildPreview();
+      sound.play(owned ? "pad_pickup" : "launch_perfect");
+    };
+    liveryOptionsEl.appendChild(btn);
+  }
+}
+
+function renderKeybinds(): void {
+  const rows: Array<{ action: keyof Keybinds; label: string }> = [
+    { action: "dash", label: "Dash / Deflect" },
+    { action: "emp", label: "EMP Pulse" },
+    { action: "patch", label: "Duct-Tape Patch (Heal)" },
+    { action: "overdrive", label: "Yantra Overdrive" },
+    { action: "lock", label: "Target Lock Toggle" },
+  ];
+  keybindListEl.innerHTML = "";
+  for (const r of rows) {
+    const row = document.createElement("div");
+    row.className = "keybind-row";
+    const lbl = document.createElement("span");
+    lbl.textContent = r.label;
+    const btn = document.createElement("button");
+    btn.className = `keybind-btn${rebindingAction === r.action ? " listening" : ""}`;
+    btn.textContent = rebindingAction === r.action ? "PRESS..." : formatKeyLabel(save.keybinds[r.action]);
+    btn.onclick = () => {
+      rebindingAction = r.action;
+      renderKeybinds();
+    };
+    row.append(lbl, btn);
+    keybindListEl.appendChild(row);
+  }
+}
+
+function clearMatchEntities(): void {
+  sound.stopBgm();
+  for (const rig of botRigs.values()) scene.remove(rig.root);
+  botRigs.clear();
+  for (const m of projMeshes.values()) {
+    scene.remove(m);
+    (m.material as THREE.Material).dispose();
+  }
+  projMeshes.clear();
+  worldHpRefs.clear();
+  hudCardRefs.clear();
+  worldHpLayer.innerHTML = "";
+  botCardsEl.innerHTML = "";
+  killFeedEl.innerHTML = "";
+  streakBannerEl.classList.add("hidden");
+  feedback.clear();
+}
+
+function initPersistentHud(state: SimulationState): void {
+  worldHpRefs.clear();
+  hudCardRefs.clear();
+  worldHpLayer.innerHTML = "";
+  botCardsEl.innerHTML = "";
+  for (const b of state.bots) {
+    const whp = document.createElement("div");
+    whp.className = b.isPlayer ? "whp player" : "whp";
+    const badge = document.createElement("div");
+    badge.className = "whp-power hidden";
+    const nm = document.createElement("div");
+    nm.className = "whp-name";
+    nm.textContent = b.name;
+    const track = document.createElement("div");
+    track.className = "whp-track";
+    const fill = document.createElement("i");
+    fill.style.width = "100%";
+    track.appendChild(fill);
+    whp.append(badge, nm, track);
+    worldHpLayer.appendChild(whp);
+    worldHpRefs.set(b.id, { root: whp, fill, badge });
+
+    const card = document.createElement("div");
+    card.className = "bot-card";
+    const top = document.createElement("div");
+    top.className = "bot-card-top";
+    const cName = document.createElement("span");
+    cName.textContent = b.name;
+    const cStatus = document.createElement("span");
+    cStatus.textContent = "100%";
+    top.append(cName, cStatus);
+    const bar = document.createElement("div");
+    bar.className = "bot-card-bar";
+    const cFill = document.createElement("i");
+    cFill.style.width = "100%";
+    bar.appendChild(cFill);
+    card.append(top, bar);
+    botCardsEl.appendChild(card);
+    hudCardRefs.set(b.id, { root: card, status: cStatus, fill: cFill });
+  }
+}
+
+function startMatch(overrideLoadout?: BotLoadout, modeLabel?: string, isTraining = false): void {
+  // Always leave any finished/active online room before starting a local match
+  // so animate() never stays frozen waiting for server snapshots (fixes stuck box bots on REMATCH!)
+  if (network.connected) {
+    network.disconnect();
+  }
+  myBotId = null;
+  sound.unlock();
+  hideAllModals();
+  clearMatchEntities();
+  previewRig.root.visible = false;
+  turntable.visible = false;
+  activeModeLabel = modeLabel;
+  sim = isTraining
+    ? createTrainingState(overrideLoadout ?? save.loadout, save.arena)
+    : createMatchState(overrideLoadout ?? save.loadout, save.playerName, save.arena);
+  phase = "battle";
+  lockedTargetId = null;
+  const startPlayer = sim.bots.find((b) => b.isPlayer);
+  if (startPlayer) {
+    steerYaw = startPlayer.angle;
+    chaseYaw = startPlayer.angle;
+  }
+  cinematicIntroTimer = isTraining ? 0.55 : 1.05; // sweeping stadium-to-bot intro!
+
+  for (const bot of sim.bots) {
+    const rig = buildBotRig(bot.loadout);
+    scene.add(rig.root);
+    botRigs.set(bot.id, rig);
+  }
+  initPersistentHud(sim);
+
+  menuUI.classList.add("hidden");
+  garageUI.classList.add("hidden");
+  gameoverUI.classList.add("hidden");
+  hudUI.classList.remove("hidden");
+  crazyGames.gameplayStart();
+  sound.play("deploy");
+  sound.startBgm();
+}
+
+function returnToMenu(): void {
+  if (document.pointerLockElement === canvas) document.exitPointerLock?.();
+  if (network.connected) network.disconnect();
+  myBotId = null;
+  hideAllModals();
+  clearMatchEntities();
+  sim = null;
+  phase = "garage";
+  previewRig.root.visible = true;
+  turntable.visible = true;
+  aimReticle.visible = false;
+  lockRing.visible = false;
+  arena.sync([], { active: false, x: 0, z: 0, radius: 2, timer: 0, maxTimer: 2, cooldown: 99 }, 0);
+  hudUI.classList.add("hidden");
+  garageUI.classList.add("hidden");
+  gameoverUI.classList.add("hidden");
+  menuUI.classList.remove("hidden");
+  rebuildPreview();
+}
+
+function openGarage(): void {
+  hideAllModals();
+  menuUI.classList.add("hidden");
+  garageUI.classList.remove("hidden");
+  renderGarageOptions();
+  rebuildPreview();
+}
+
+function showGameOver(state: SimulationState): void {
+  if (document.pointerLockElement === canvas) document.exitPointerLock?.();
+  phase = "gameover";
+  sound.stopBgm();
+  crazyGames.gameplayStop();
+  worldHpLayer.innerHTML = "";
+  aimReticle.visible = false;
+  lockRing.visible = false;
+  hudUI.classList.add("hidden");
+  gameoverUI.classList.remove("hidden");
+
+  const player = state.bots.find((b) => b.isPlayer)!;
+  const won = state.winnerId === player.id;
+  if (won) crazyGames.happyTime();
+  const s = STRINGS[save.lang];
+  goTitleEl.textContent = won ? s.victory : s.defeat;
+  goReasonEl.textContent = won
+    ? `Champion • ${player.eliminations} KO • ${Math.round(player.damageDealt)} DMG`
+    : `Rank #${player.rank} • Eliminated via ${(player.koReason ?? "drain").toUpperCase()}`;
+
+  const reward = won ? 55 + player.eliminations * 15 : 18 + player.eliminations * 10;
+  save.scrap += reward;
+  if (won) save.wins += 1;
+  persistSave(save);
+  refreshHeader();
+  goRewardEl.textContent = `+${reward} SCRAP`;
+
+  // Auto-submit Daily Challenge score when server is online
+  if (activeModeLabel === "DAILY") {
+    void network.submitDailyScore({
+      playerId: "local-pilot",
+      name: "PILOT",
+      score: Math.round(player.damageDealt + player.eliminations * 120 + (won ? 200 : 0)),
+      eliminations: player.eliminations,
+      timeSeconds: Math.max(1, Math.round(state.time)),
+    });
+  }
+
+  const sorted = [...state.bots].sort((a, b) => a.rank - b.rank);
+  goScoreboardEl.innerHTML = sorted
+    .map(
+      (b) =>
+        `<div class="score-row${b.isPlayer ? " you" : ""}">
+          <span>#${b.rank} ${b.name}</span>
+          <span>${b.eliminations} KO • ${Math.round(b.damageDealt)} DMG</span>
+        </div>`
+    )
+    .join("");
+}
+
+function readPlayerInput(playerX: number, playerZ: number, fallbackAngle: number, _dt = 0.016): BotInput {
+  let mx = touchMoveX;
+  let mz = touchMoveZ;
+  let rawFwd = 0;
+  let rawRight = 0;
+  if (keys.has("w") || keys.has("arrowup")) rawFwd += 1;
+  if (keys.has("s") || keys.has("arrowdown")) rawFwd -= 1;
+  if (keys.has("a") || keys.has("arrowleft")) rawRight -= 1;
+  if (keys.has("d") || keys.has("arrowright")) rawRight += 1;
+
+  let aimAngle = fallbackAngle;
+  const locked = lockedTargetId && sim ? sim.bots.find((b) => b.id === lockedTargetId && b.alive) : null;
+
+  if (save.cameraPov === "tpp" || save.cameraPov === "fpp") {
+    // True mouse-look FPS/TPS steering (zero feedback loop!)
+    // Also allow gentle continuous turn when cursor rests near window edges without pointer lock!
+    if (document.pointerLockElement !== canvas && Math.abs(pointerNdc.x) > 0.78) {
+      steerYaw += Math.sign(pointerNdc.x) * (Math.abs(pointerNdc.x) - 0.78) * 0.22;
+    }
+    if (locked) {
+      steerYaw = Math.atan2(locked.z - playerZ, locked.x - playerX);
+    }
+    const fx = Math.cos(steerYaw);
+    const fz = Math.sin(steerYaw);
+    // Right vector in Three.js XZ plane (forward x up = (-fz, fx))
+    const rx = -fz;
+    const rz = fx;
+    mx += fx * rawFwd + rx * rawRight;
+    mz += fz * rawFwd + rz * rawRight;
+    aimAngle = steerYaw;
+  } else {
+    mx += rawRight;
+    mz -= rawFwd;
+    if (locked) {
+      aimAngle = Math.atan2(locked.z - playerZ, locked.x - playerX);
+    } else if (Math.hypot(touchMoveX, touchMoveZ) > 0.25 && sim) {
+      let best = null as (typeof sim.bots)[number] | null;
+      let bestD = 9.5;
+      for (const b of sim.bots) {
+        if (!b.alive || b.isPlayer) continue;
+        const d = Math.hypot(b.x - playerX, b.z - playerZ);
+        if (d < bestD) {
+          bestD = d;
+          best = b;
+        }
+      }
+      aimAngle = best ? Math.atan2(best.z - playerZ, best.x - playerX) : Math.atan2(touchMoveZ, touchMoveX);
+    } else {
+      raycaster.setFromCamera(pointerNdc, camera);
+      if (raycaster.ray.intersectPlane(groundPlane, aimHit)) {
+        aimAngle = Math.atan2(aimHit.z - playerZ, aimHit.x - playerX);
+      }
+    }
+  }
+
+  const len = Math.hypot(mx, mz);
+  if (len > 1) {
+    mx /= len;
+    mz /= len;
+  }
+
+  const input: BotInput = {
+    moveX: mx,
+    moveZ: mz,
+    aimAngle,
+    attack: queuedTapAttack || touchAttack || mouseDown || attackBufferTimer > 0,
+    heavyCharge: queuedHeavyCharge,
+    dash: queuedDash || dashBufferTimer > 0,
+    emp: queuedEmp,
+    patch: queuedPatch,
+    sideAction: queuedSideAction,
+    useItem: queuedUseItem,
+    overdrive: queuedUlt,
+  };
+  queuedTapAttack = false;
+  queuedDash = false;
+  queuedEmp = false;
+  queuedPatch = false;
+  queuedSideAction = false;
+  queuedUseItem = false;
+  queuedUlt = false;
+  queuedHeavyCharge = 0;
+  return input;
+}
+
+function updateHud(state: SimulationState): void {
+  if (state.mode === "training") {
+    matchTimerEl.textContent = "TRAINING";
+    aliveCountEl.textContent = "PRACTICE";
+  } else {
+    const sec = Math.ceil(state.timeRemaining);
+    matchTimerEl.textContent = `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
+    aliveCountEl.textContent = `${state.bots.filter((b) => b.alive).length} ALIVE`;
+  }
+
+  for (const b of state.bots) {
+    const ref = hudCardRefs.get(b.id);
+    if (!ref) continue;
+    const pct = Math.max(0, Math.round((b.hp / b.maxHp) * 100));
+    ref.root.className = b.alive ? "bot-card" : "bot-card dead";
+    ref.status.textContent = b.alive ? `${pct}%` : (b.koReason ?? "KO").toUpperCase();
+    ref.fill.style.width = `${pct}%`;
+  }
+
+  const p = state.bots.find((b) => b.isPlayer)!;
+  playerHpBar.style.width = `${Math.max(0, (p.hp / p.maxHp) * 100)}%`;
+  playerHpNum.textContent = String(Math.ceil(p.hp));
+  playerChargeBar.style.width = `${p.charge}%`;
+  playerChargeNum.textContent = `${Math.floor(p.charge)}%`;
+
+  cdAtkEl.textContent = p.attackCd > 0 ? `${p.attackCd.toFixed(1)}s` : "RDY";
+  cdDashEl.textContent = p.dashCd > 0 ? `${p.dashCd.toFixed(1)}s` : "RDY";
+  cdEmpEl.textContent = p.empCd > 0 ? `${p.empCd.toFixed(1)}s` : "RDY";
+  cdPatchEl.textContent = p.patchCd > 0 ? `${p.patchCd.toFixed(1)}s` : "RDY";
+  cdSideEl.textContent = p.sideCd > 0 ? `${p.sideCd.toFixed(1)}s` : "RDY";
+  cdItemEl.textContent = p.heldItem ? p.heldItem.toUpperCase() : "EMPTY";
+  abItemBtn.classList.toggle("ready", Boolean(p.heldItem));
+  cdUltEl.textContent = p.charge >= 100 ? "READY!" : `${Math.floor(p.charge)}%`;
+  abUltBtn.classList.toggle("ready", p.charge >= 100);
+}
+
+function updateWorldHpBars(state: SimulationState): void {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  for (const b of state.bots) {
+    const ref = worldHpRefs.get(b.id);
+    if (!ref) continue;
+    if (!b.alive) {
+      ref.root.style.display = "none";
+      continue;
+    }
+    projTmpVec.set(b.x, b.y + 2.15, b.z).project(camera);
+    if (projTmpVec.z > 1) {
+      ref.root.style.display = "none";
+      continue;
+    }
+    ref.root.style.display = "block";
+    ref.root.style.left = `${(projTmpVec.x * 0.5 + 0.5) * w}px`;
+    ref.root.style.top = `${(-projTmpVec.y * 0.5 + 0.5) * h}px`;
+    const pct = Math.max(0, Math.round((b.hp / b.maxHp) * 100));
+    ref.root.className = b.isPlayer ? "whp player" : pct <= 30 ? "whp low" : "whp";
+    ref.fill.style.width = `${pct}%`;
+
+    // Show active or held power badge directly above each bot!
+    let powerLabel = "";
+    let powerClass = "";
+    if (b.invincibleTimer > 0) {
+      powerLabel = "SHIELD ON";
+      powerClass = "shield";
+    } else if (b.spikeRingTimer > 0) {
+      powerLabel = "SPIKE ON";
+      powerClass = "spike";
+    } else if (b.overdriveTimer > 0) {
+      powerLabel = "OVERDRIVE";
+      powerClass = "ult";
+    } else if (b.heldItem) {
+      powerLabel = b.heldItem.toUpperCase();
+      powerClass = "item";
+    }
+    if (powerLabel) {
+      ref.badge.textContent = powerLabel;
+      ref.badge.className = `whp-power ${powerClass}`;
+    } else {
+      ref.badge.className = "whp-power hidden";
+    }
+  }
+}
+
+// === BYOW CANVAS FORGE ===
+let byowColor = save.loadout.customWeapon?.color ?? "#ffb830";
+let byowPoints: Vec2[] = save.loadout.customWeapon?.points ?? getPresetWeapon("trishul").points;
+let byowSpec: CustomWeaponSpec = save.loadout.customWeapon ?? getPresetWeapon("trishul");
+let byowDrawing = false;
+
+function drawByowCanvas(): void {
+  const cw = byowCanvas.width;
+  const ch = byowCanvas.height;
+  byowCtx.clearRect(0, 0, cw, ch);
+  byowCtx.strokeStyle = "rgba(255,255,255,0.08)";
+  byowCtx.lineWidth = 1;
+  for (let x = 0; x < cw; x += 20) {
+    byowCtx.beginPath(); byowCtx.moveTo(x, 0); byowCtx.lineTo(x, ch); byowCtx.stroke();
+  }
+  for (let y = 0; y < ch; y += 20) {
+    byowCtx.beginPath(); byowCtx.moveTo(0, y); byowCtx.lineTo(cw, y); byowCtx.stroke();
+  }
+  byowCtx.fillStyle = "rgba(255,184,48,0.28)";
+  byowCtx.beginPath();
+  byowCtx.arc(cw / 2, ch / 2, 10, 0, Math.PI * 2);
+  byowCtx.fill();
+
+  if (byowPoints.length >= 2) {
+    byowCtx.strokeStyle = byowColor;
+    byowCtx.fillStyle = `${byowColor}44`;
+    byowCtx.lineWidth = 6;
+    byowCtx.lineCap = "round";
+    byowCtx.lineJoin = "round";
+    byowCtx.beginPath();
+    byowPoints.forEach((p, i) => {
+      const px = cw / 2 + p.x * (cw * 0.44);
+      const py = ch / 2 + p.y * (ch * 0.44);
+      if (i === 0) byowCtx.moveTo(px, py);
+      else byowCtx.lineTo(px, py);
+    });
+    byowCtx.closePath();
+    byowCtx.fill();
+    byowCtx.stroke();
+  }
+
+  document.getElementById("byow-arch")!.textContent = byowSpec.archetypeLabel;
+  document.getElementById("byow-reach")!.textContent = `REACH ${byowSpec.reach}`;
+  document.getElementById("byow-dmg")!.textContent = `DMG ${byowSpec.damageMult}x`;
+  document.getElementById("byow-cd")!.textContent = `CD ${byowSpec.cooldown}s`;
+  const inkPct = Math.min(100, byowSpec.inkUsedPct);
+  document.getElementById("byow-ink-text")!.textContent = `${inkPct}%`;
+  (document.getElementById("byow-ink-bar") as HTMLElement).style.width = `${inkPct}%`;
+}
+
+function getByowNorm(e: PointerEvent): Vec2 {
+  const rect = byowCanvas.getBoundingClientRect();
+  return {
+    x: Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width - 0.5) / 0.44)),
+    y: Math.max(-1, Math.min(1, ((e.clientY - rect.top) / rect.height - 0.5) / 0.44)),
+  };
+}
+
+byowCanvas.addEventListener("pointerdown", (e) => {
+  byowDrawing = true;
+  byowPoints = [getByowNorm(e)];
+  byowCanvas.setPointerCapture(e.pointerId);
+  drawByowCanvas();
+});
+byowCanvas.addEventListener("pointermove", (e) => {
+  if (!byowDrawing) return;
+  const p = getByowNorm(e);
+  const last = byowPoints[byowPoints.length - 1];
+  if (!last || Math.hypot(p.x - last.x, p.y - last.y) > 0.04) {
+    byowPoints.push(p);
+    drawByowCanvas();
+  }
+});
+byowCanvas.addEventListener("pointerup", () => {
+  if (!byowDrawing) return;
+  byowDrawing = false;
+  byowSpec = computeCustomWeaponStats(byowPoints, "CUSTOM BLADE", byowColor);
+  drawByowCanvas();
+});
+
+// === WIRE TABS, MENU, MODALS ===
+document.querySelectorAll<HTMLButtonElement>(".tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const target = btn.dataset.tab!;
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    document.querySelectorAll<HTMLElement>(".tab-pane").forEach((p) => {
+      p.classList.toggle("hidden", p.dataset.pane !== target);
+    });
+  });
+});
+
+function showNetStatus(msg: string): void {
+  netStatusEl.textContent = msg;
+  netStatusEl.classList.remove("hidden");
+}
+
+function enterOnlineMatch(payload: {
+  inviteCode: string;
+  state: SimulationState;
+  assignments: Array<{ sessionId: string; botId: string }>;
+}): void {
+  sound.unlock();
+  hideAllModals();
+  clearMatchEntities();
+  previewRig.root.visible = false;
+  turntable.visible = false;
+  activeModeLabel = payload.inviteCode;
+  sim = payload.state;
+  if (sim.arenaId && sim.arenaId !== save.arena) {
+    switchArena(sim.arenaId);
+  }
+  const mine = payload.assignments.find((a) => a.sessionId === network.sessionId);
+  myBotId = mine?.botId ?? "player";
+  // Mark ONLY our local bot as isPlayer for HUD highlighting & camera follow
+  for (const b of sim.bots) {
+    b.isPlayer = b.id === myBotId;
+  }
+  phase = "battle";
+  lockedTargetId = null;
+  const startPlayer = sim.bots.find((b) => b.id === myBotId);
+  if (startPlayer) {
+    steerYaw = startPlayer.angle;
+    chaseYaw = startPlayer.angle;
+  }
+  cinematicIntroTimer = 0.85;
+  for (const bot of sim.bots) {
+    const rig = buildBotRig(bot.loadout);
+    scene.add(rig.root);
+    botRigs.set(bot.id, rig);
+  }
+  initPersistentHud(sim);
+  menuUI.classList.add("hidden");
+  garageUI.classList.add("hidden");
+  gameoverUI.classList.add("hidden");
+  hudUI.classList.remove("hidden");
+  crazyGames.gameplayStart();
+  sound.play("deploy");
+  sound.startBgm();
+}
+
+async function tryOnlineJoin(mode: "quick" | "private", code?: string): Promise<void> {
+  mpModal.classList.add("hidden");
+  showNetStatus(mode === "private" ? `JOINING ROOM ${code}...` : "FINDING PLAYERS (10s)...");
+  const ok = await network.connectArena(mode, save.playerName, save.loadout, code, {
+    onLobby: (info) =>
+      showNetStatus(
+        mode === "private"
+          ? `ROOM ${info.inviteCode} • ${info.playerCount}/${info.maxPlayers} HUMANS (click to start)`
+          : `QUICK ROOM • ${info.playerCount}/${info.maxPlayers} PLAYERS — waiting for rivals...`
+      ),
+    onMatchStart: (payload) => {
+      netStatusEl.classList.add("hidden");
+      enterOnlineMatch(payload);
+    },
+    onSnapshot: (payload) => {
+      if (sim) {
+        sim = payload.state;
+        // Preserve local player identity across server snapshots!
+        if (myBotId) {
+          for (const b of sim.bots) b.isPlayer = b.id === myBotId;
+        }
+        for (const ev of payload.events) {
+          if (ev.type === "killFeed") {
+            pushKillFeed(ev.killer, ev.victim, ev.reason, ev.streak);
+          }
+        }
+        feedback.emit(payload.events);
+      }
+    },
+    onDisconnect: () => {
+      myBotId = null;
+      showNetStatus("DISCONNECTED — OFFLINE MODE");
+    },
+  }, save.arena);
+  if (!ok) {
+    showNetStatus("SERVER OFFLINE — STARTING AI MATCH");
+    startMatch(save.loadout, code || undefined);
+  }
+}
+
+netStatusEl.style.cursor = "pointer";
+netStatusEl.addEventListener("click", () => {
+  if (network.connected) network.startNow();
+});
+
+async function refreshLeaderboard(): Promise<void> {
+  lbListEl.innerHTML = `<div class="score-row"><span>Loading daily rankings...</span></div>`;
+  const data = await network.fetchDailyLeaderboard();
+  if (!data.leaderboard.length) {
+    lbListEl.innerHTML = `<div class="score-row"><span>No scores yet (run npm run dev:server)</span></div>`;
+    return;
+  }
+  lbListEl.innerHTML = data.leaderboard
+    .slice(0, 8)
+    .map((e, i) => `<div class="score-row"><span>#${i + 1} ${e.name}</span><span>${e.score} PTS</span></div>`)
+    .join("");
+}
+
+const daily = getDailyChallenge();
+document.getElementById("daily-title")!.textContent = `${daily.title}`;
+
+document.getElementById("play-btn")!.addEventListener("click", () => startMatch());
+document.getElementById("training-btn")!.addEventListener("click", () => startMatch(save.loadout, undefined, true));
+document.getElementById("open-garage-btn")!.addEventListener("click", openGarage);
+document.getElementById("garage-back-btn")!.addEventListener("click", returnToMenu);
+document.getElementById("garage-play-btn")!.addEventListener("click", () => startMatch());
+document.getElementById("garage-train-btn")!.addEventListener("click", () => startMatch(save.loadout, undefined, true));
+document.getElementById("hud-menu-btn")!.addEventListener("click", returnToMenu);
+document.getElementById("rematch-btn")!.addEventListener("click", () => {
+  if (network.connected) network.sendRematch();
+  else startMatch();
+});
+document.getElementById("garage-btn")!.addEventListener("click", returnToMenu);
+
+const playerNameInput = document.getElementById("player-name-input") as HTMLInputElement;
+playerNameInput.value = save.playerName;
+playerNameInput.addEventListener("input", () => {
+  const cleaned = playerNameInput.value.replace(/[^\w\s-]/g, "").slice(0, 12).toUpperCase();
+  save.playerName = cleaned || makeDefaultCallsign();
+  persistSave(save);
+});
+
+document.getElementById("open-mp-btn")!.addEventListener("click", () => {
+  playerNameInput.value = save.playerName;
+  mpModal.classList.remove("hidden");
+  void refreshLeaderboard();
+});
+document.getElementById("mp-close-btn")!.addEventListener("click", () => mpModal.classList.add("hidden"));
+document.getElementById("online-btn")!.addEventListener("click", () => void tryOnlineJoin("quick"));
+arenaBtn.addEventListener("click", () => {
+  const idx = ARENA_LIST.findIndex((a) => a.id === save.arena);
+  const next = ARENA_LIST[(idx + 1) % ARENA_LIST.length];
+  switchArena(next.id);
+});
+document.getElementById("daily-btn")!.addEventListener("click", () => {
+  save.loadout = { ...daily.loadout };
+  renderGarageOptions();
+  rebuildPreview();
+  startMatch(daily.loadout, "DAILY");
+});
+document.getElementById("join-room-btn")!.addEventListener("click", () => {
+  const code = (document.getElementById("room-code-input") as HTMLInputElement).value.trim().toUpperCase();
+  void tryOnlineJoin("private", code || "JUG7");
+});
+
+document.getElementById("open-tutorial-btn")!.addEventListener("click", () => tutorialModal.classList.remove("hidden"));
+document.getElementById("tutorial-close-btn")!.addEventListener("click", () => tutorialModal.classList.add("hidden"));
+document.getElementById("tut-train-btn")!.addEventListener("click", () => startMatch(save.loadout, undefined, true));
+
+document.getElementById("open-controls-btn")!.addEventListener("click", () => {
+  renderKeybinds();
+  controlsModal.classList.remove("hidden");
+});
+document.getElementById("controls-close-btn")!.addEventListener("click", () => {
+  rebindingAction = null;
+  controlsModal.classList.add("hidden");
+});
+document.getElementById("controls-reset-btn")!.addEventListener("click", () => {
+  save.keybinds = { ...DEFAULT_KEYBINDS };
+  save.shakeScale = 1.0;
+  shakeSlider.value = "100";
+  shakeValEl.textContent = "100%";
+  persistSave(save);
+  renderKeybinds();
+  syncAbilityLabels();
+});
+
+shakeSlider.value = String(Math.round(save.shakeScale * 100));
+shakeValEl.textContent = `${shakeSlider.value}%`;
+shakeSlider.addEventListener("input", () => {
+  save.shakeScale = Number(shakeSlider.value) / 100;
+  shakeValEl.textContent = `${shakeSlider.value}%`;
+  persistSave(save);
+});
+
+document.getElementById("open-byow-btn")!.addEventListener("click", () => {
+  byowModal.classList.remove("hidden");
+  drawByowCanvas();
+});
+document.getElementById("byow-close-btn")!.addEventListener("click", () => byowModal.classList.add("hidden"));
+document.getElementById("byow-clear-btn")!.addEventListener("click", () => {
+  byowPoints = [];
+  drawByowCanvas();
+});
+for (const key of ["trishul", "chakram", "katar"] as const) {
+  document.getElementById(`byow-preset-${key}`)!.addEventListener("click", () => {
+    const preset = getPresetWeapon(key);
+    byowPoints = preset.points;
+    byowColor = preset.color;
+    byowSpec = preset;
+    drawByowCanvas();
+  });
+}
+document.querySelectorAll<HTMLButtonElement>(".byow-col").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".byow-col").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    byowColor = btn.dataset.col || "#ffb830";
+    byowSpec = computeCustomWeaponStats(byowPoints, byowSpec.name, byowColor);
+    drawByowCanvas();
+  });
+});
+document.getElementById("byow-equip-btn")!.addEventListener("click", () => {
+  byowSpec = byowPoints.length >= 3 ? computeCustomWeaponStats(byowPoints, "CUSTOM BLADE", byowColor) : getPresetWeapon("trishul");
+  save.loadout.presetId = undefined;
+  save.loadout.customWeapon = byowSpec;
+  save.loadout.upper = "byow_custom";
+  byowModal.classList.add("hidden");
+  renderGarageOptions();
+  rebuildPreview();
+  sound.play("launch_perfect");
+});
+
+camBtn.addEventListener("click", cycleCameraPov);
+langBtn.addEventListener("click", () => {
+  save.lang = save.lang === "en" ? "hi" : "en";
+  sound.lang = save.lang;
+  refreshHeader();
+  persistSave(save);
+});
+muteBtn.addEventListener("click", () => {
+  save.muted = !save.muted;
+  sound.muted = save.muted;
+  refreshHeader();
+  persistSave(save);
+});
+
+// === INIT ===
+refreshHeader();
+syncAbilityLabels();
+renderArenaPicker();
+renderGarageOptions();
+rebuildPreview();
+void crazyGames.init();
+
+// === MAIN LOOP ===
+let lastTime = performance.now();
+let accumulator = 0;
+let elapsed = 0;
+let lastNetSend = 0;
+
+function animate(now: number): void {
+  requestAnimationFrame(animate);
+  const rawDt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+  elapsed += rawDt;
+
+  if (phase === "garage") {
+    previewRig.root.rotation.y = elapsed * 0.65;
+    if (previewRig.spinnerMesh) previewRig.spinnerMesh.rotation.y = elapsed * 6;
+    tmpCamTarget.set(Math.sin(elapsed * 0.25) * 0.75, 2.85, 5.4);
+    const camT = 1 - Math.exp(-5.5 * rawDt);
+    camera.position.lerp(tmpCamTarget, camT);
+    camera.lookAt(0, 0.7, 0);
+    composer.render();
+    return;
+  }
+
+  if (sim) {
+    if (mouseDown) mouseHoldTime = Math.min(0.85, mouseHoldTime + rawDt);
+    attackBufferTimer = Math.max(0, attackBufferTimer - rawDt);
+    dashBufferTimer = Math.max(0, dashBufferTimer - rawDt);
+
+    if (feedback.freezeTimer <= 0) {
+      // Spiral-of-death guard + slow-mo final KO scale
+      accumulator = Math.min(0.1, accumulator + rawDt * feedback.slowMoScale);
+      const step = DEFAULT_REMOTE_CONFIG.fixedDt;
+      const player = sim.bots.find((b) => b.isPlayer)!;
+      if (network.connected) {
+        // Throttle outgoing inputs to ~30 Hz (prevents WebSocket flooding & lag spikes!)
+        const pIn = readPlayerInput(player.x, player.z, player.angle, rawDt);
+        if (now - lastNetSend >= 33) {
+          lastNetSend = now;
+          network.sendInput(pIn);
+        }
+        accumulator = 0;
+        if (sim.phase === "gameover" && phase !== "gameover") {
+          showGameOver(sim);
+        }
+      } else {
+        while (accumulator >= step) {
+          const pIn = readPlayerInput(player.x, player.z, player.angle, step);
+          const events: FeedbackEvent[] = [];
+          stepSimulation(sim, step, pIn, events);
+          for (const ev of events) {
+            if (ev.type === "killFeed") {
+              pushKillFeed(ev.killer, ev.victim, ev.reason, ev.streak);
+            }
+          }
+          feedback.emit(events);
+          accumulator -= step;
+          if (sim.phase === "gameover" && phase !== "gameover") {
+            showGameOver(sim);
+            break;
+          }
+        }
+      }
+    }
+
+    for (const bot of sim.bots) {
+      const rig = botRigs.get(bot.id);
+      if (rig) {
+        if (network.connected && bot.alive) {
+          // Smooth client-side position interpolation kills 20-30Hz snapshot stutter!
+          const prevX = rig.root.position.x;
+          const prevY = rig.root.position.y;
+          const prevZ = rig.root.position.z;
+          const smoothT = 1 - Math.exp(-18 * rawDt);
+          const nextX = prevX + (bot.x - prevX) * smoothT;
+          const nextY = prevY + (bot.y - prevY) * smoothT;
+          const nextZ = prevZ + (bot.z - prevZ) * smoothT;
+          syncBotRig(rig, { ...bot, x: nextX, y: nextY, z: nextZ }, elapsed);
+        } else {
+          syncBotRig(rig, bot, elapsed);
+        }
+        // Clear FPP visor view: hide local bot body mesh only in FPP so you never clip inside it!
+        if (bot.isPlayer && phase === "battle" && save.cameraPov === "fpp") {
+          rig.root.visible = false;
+        }
+      }
+      // Hurt-bot smoke/sparks (<50% HP) + tire drift dust!
+      if (bot.alive && phase === "battle") {
+        if (bot.hp < bot.maxHp * 0.5 && Math.random() < 0.18) {
+          feedback.emit([{ type: "sparks", x: bot.x, y: bot.y + 0.9, z: bot.z, color: "#4a5568", count: 1, speed: 2.2 }]);
+        }
+        const spd = Math.hypot(bot.vx, bot.vz);
+        if (bot.loadout.back === "nitro_thrusters" && spd > 2.5 && Math.random() < (bot.overdriveTimer > 0 ? 0.85 : 0.42)) {
+          const rx = bot.x - Math.cos(bot.angle) * 1.45;
+          const rz = bot.z - Math.sin(bot.angle) * 1.45;
+          feedback.emit([{ type: "sparks", x: rx, y: bot.y + 0.52, z: rz, color: bot.overdriveTimer > 0 ? "#c77dff" : "#00e5ff", count: 2, speed: 3.4 }]);
+        }
+        if (bot.loadout.side === "flame_jets" && Math.random() < 0.26) {
+          feedback.emit([{ type: "sparks", x: bot.x, y: bot.y + 0.48, z: bot.z, color: "#ff7a18", count: 1, speed: 2.8 }]);
+        }
+        if (spd > 8.0 && bot.y <= 0.1) {
+          arena.addSkidMark(bot.x, bot.z, bot.angle);
+          if (Math.random() < 0.25) {
+            feedback.emit([{ type: "sparks", x: bot.x, y: 0.14, z: bot.z, color: "#cbd5e1", count: 1, speed: 1.8 }]);
+          }
+        }
+      }
+    }
+
+    const activeProj = new Set(sim.projectiles.map((p) => p.id));
+    for (const [id, mesh] of projMeshes.entries()) {
+      if (!activeProj.has(id)) {
+        scene.remove(mesh);
+        (mesh.material as THREE.Material).dispose();
+        projMeshes.delete(id);
+      }
+    }
+    for (const p of sim.projectiles) {
+      let mesh = projMeshes.get(p.id);
+      if (!mesh) {
+        mesh = new THREE.Mesh(projGeo, new THREE.MeshBasicMaterial({ color: p.color }));
+        scene.add(mesh);
+        projMeshes.set(p.id, mesh);
+      }
+      mesh.position.set(p.x, p.y, p.z);
+    }
+
+    arena.sync(sim.pads, sim.crane, elapsed, sim.pillars, sim.crates, sim.mines, sim.boostStrips);
+    aimReticle.visible = phase === "battle";
+    const lockedBot =
+      phase === "battle" && lockedTargetId ? sim.bots.find((b) => b.id === lockedTargetId && b.alive) : null;
+    if (lockedTargetId && !lockedBot) lockedTargetId = null;
+    lockRing.visible = Boolean(lockedBot);
+    if (lockedBot) {
+      lockRing.position.set(lockedBot.x, 0.1, lockedBot.z);
+      lockRing.rotation.z = -elapsed * 2.2;
+    }
+    if (phase === "battle") {
+      raycaster.setFromCamera(pointerNdc, camera);
+      // Real 3D Raycasting against enemy bot meshes to highlight hovered targets!
+      let hoveringEnemy = false;
+      const enemyRoots: THREE.Object3D[] = [];
+      for (const b of sim.bots) {
+        if (!b.alive || b.isPlayer) continue;
+        const er = botRigs.get(b.id);
+        if (er) enemyRoots.push(er.root);
+      }
+      if (enemyRoots.length > 0) {
+        const hits = raycaster.intersectObjects(enemyRoots, true);
+        if (hits.length > 0) {
+          hoveringEnemy = true;
+          aimReticle.position.set(hits[0].point.x, 0.1, hits[0].point.z);
+        }
+      }
+      if (!hoveringEnemy && raycaster.ray.intersectPlane(groundPlane, aimHit)) {
+        aimReticle.position.set(aimHit.x, 0.08, aimHit.z);
+      }
+      (aimReticle.material as THREE.MeshBasicMaterial).color.setHex(hoveringEnemy ? 0xff2a2a : 0xffb830);
+      aimReticle.rotation.z = elapsed * (hoveringEnemy ? 6.0 : 2.5);
+      aimReticle.scale.setScalar((hoveringEnemy ? 1.25 : 1) + Math.min(0.85, mouseHoldTime * 1.1));
+      updateHud(sim);
+      updateWorldHpBars(sim);
+    }
+
+    const player = sim.bots.find((b) => b.isPlayer)!;
+    const playerSpeed = Math.hypot(player.vx, player.vz);
+    document.body.classList.toggle("high-speed", phase === "battle" && (playerSpeed > 11.5 || player.overdriveTimer > 0));
+    const targetFov = 46 + Math.min(8, playerSpeed * 0.34) + feedback.fovBoost;
+    if (Math.abs(targetFov - currentFov) > 0.05) {
+      currentFov += (targetFov - currentFov) * (1 - Math.exp(-10 * rawDt));
+      camera.fov = currentFov;
+      camera.updateProjectionMatrix();
+    }
+
+    if (cinematicIntroTimer > 0) {
+      cinematicIntroTimer = Math.max(0, cinematicIntroTimer - rawDt);
+      const t = cinematicIntroTimer / 1.05;
+      const sweepAngle = t * 0.78;
+      tmpCamTarget.set(
+        Math.sin(sweepAngle) * (16 * t) + player.x * 0.55 * (1 - t),
+        12.4 + t * 11,
+        14.2 + t * 11 + player.z * 0.55 * (1 - t)
+      );
+      camera.position.lerp(tmpCamTarget, 1 - Math.exp(-10.0 * rawDt));
+      camera.lookAt(player.x * 0.45, 0.8, player.z * 0.45);
+    } else {
+      // Quadratic trauma shake curve (zero-nausea, crisp impact feel!)
+      const trauma = feedback.shakeIntensity * feedback.shakeIntensity * save.shakeScale;
+      const shakeX = Math.sin(elapsed * 43) * trauma * 1.15;
+      const shakeY = Math.sin(elapsed * 59) * trauma * 0.65;
+      const followT = 1 - Math.exp((save.cameraPov === "fpp" ? -18.0 : -9.5) * rawDt);
+
+      if (save.cameraPov === "fpp") {
+        // Locked cockpit/brow cam — follows exact steering yaw (zero whip, zero drift!)
+        const fx = Math.cos(steerYaw);
+        const fz = Math.sin(steerYaw);
+        tmpCamTarget.set(
+          player.x + fx * 0.35 + shakeX * 0.18,
+          player.y + 1.52 + shakeY * 0.14,
+          player.z + fz * 0.35
+        );
+        camera.position.lerp(tmpCamTarget, 1 - Math.exp(-22 * rawDt));
+        tmpLookAt.set(
+          lockedBot ? lockedBot.x : player.x + fx * 14,
+          0.95,
+          lockedBot ? lockedBot.z : player.z + fz * 14
+        );
+        camera.lookAt(tmpLookAt);
+      } else if (save.cameraPov === "tpp") {
+        // Rock-solid behind-the-bot chase cam locked to steering heading (zero spiral!)
+        let yawDiff = steerYaw - chaseYaw;
+        while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+        while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+        chaseYaw += yawDiff * (1 - Math.exp(-10 * rawDt));
+
+        const bx = Math.cos(chaseYaw);
+        const bz = Math.sin(chaseYaw);
+        let camX = player.x - bx * 8.2 + shakeX * 0.35;
+        let camZ = player.z - bz * 8.2;
+        // Clamp TPP camera strictly INSIDE the glass arena wall so posts/glass NEVER block your view!
+        const camR = Math.hypot(camX, camZ);
+        const maxCamR = DEFAULT_REMOTE_CONFIG.arenaRadius - 1.5;
+        if (camR > maxCamR) {
+          camX = (camX / camR) * maxCamR;
+          camZ = (camZ / camR) * maxCamR;
+        }
+        tmpCamTarget.set(
+          camX,
+          player.y + 4.35 - feedback.zoomBoost * 0.3 + shakeY * 0.25,
+          camZ
+        );
+        camera.position.lerp(tmpCamTarget, 1 - Math.exp(-14 * rawDt));
+        tmpLookAt.set(
+          player.x + bx * 5.0,
+          0.95,
+          player.z + bz * 5.0
+        );
+        camera.lookAt(tmpLookAt);
+      } else {
+        // Punchy Arena Brawler Wide Cam — frames you + nearest rival tightly!
+        let rival = lockedBot ?? null;
+        if (!rival && player.alive) {
+          let bestD = Infinity;
+          for (const b of sim.bots) {
+            if (!b.alive || b.isPlayer) continue;
+            const d = Math.hypot(b.x - player.x, b.z - player.z);
+            if (d < bestD) {
+              bestD = d;
+              rival = b;
+            }
+          }
+        }
+        const rivalDist = rival ? Math.min(18, Math.hypot(rival.x - player.x, rival.z - player.z)) : 8;
+        const dynamicZoom = Math.max(0, (rivalDist - 6.5) * 0.42);
+        const focusX = player.alive
+          ? (rival ? player.x * 0.68 + rival.x * 0.32 : player.x) + Math.max(-2.0, Math.min(2.0, player.vx * 0.14))
+          : 0;
+        const focusZ = player.alive
+          ? (rival ? player.z * 0.68 + rival.z * 0.32 : player.z) + Math.max(-2.0, Math.min(2.0, player.vz * 0.14))
+          : 0;
+        tmpCamTarget.set(
+          focusX + shakeX,
+          12.8 + dynamicZoom - feedback.zoomBoost * 0.7 + shakeY,
+          focusZ + 14.4 + dynamicZoom * 0.9 - feedback.zoomBoost * 0.6
+        );
+        camera.position.lerp(tmpCamTarget, followT);
+        camera.lookAt(focusX, 0.55, focusZ);
+      }
+    }
+  }
+
+  feedback.update(rawDt, camera);
+  composer.render();
+}
+
+requestAnimationFrame(animate);

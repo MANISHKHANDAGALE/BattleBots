@@ -1,0 +1,18 @@
+# MODULAR UPPER OVERHEAD SLEDGEHAMMER (Shatter! inspired)
+accent_mat = (0.92, 0.58, 0.16)
+dark_steel = (0.16, 0.17, 0.20)
+chrome_mat = (0.80, 0.83, 0.87)
+
+yoke = box(0.36, 0.38, 0.26, at=(0.0, 0.0, 0.12))
+  | mat("dark_steel", color=dark_steel, metallic=0.82, roughness=0.34)
+
+shaft = box(0.16, 0.16, 0.96, at=(0.04, 0.0, 0.62))
+  | mat("dark_steel", color=dark_steel, metallic=0.80, roughness=0.34)
+
+head = box(0.46, 0.94, 0.40, at=(0.04, 0.0, 1.12))
+  | mat("accent", color=accent_mat, metallic=0.62, roughness=0.30)
+
+cap_l = box(0.50, 0.16, 0.44, at=(0.04, 0.42, 1.12))
+  | mat("chrome", color=chrome_mat, metallic=0.92, roughness=0.20)
+cap_r = cap_l | mirror("y")
+

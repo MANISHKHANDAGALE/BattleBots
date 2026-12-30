@@ -1,0 +1,39 @@
+# MAYURA BODY — Peacock Full-Body Shell Spinner (Sculta-Pipe CAD)
+# Material "primary_armor" is dynamically tinted by Garage Livery in Three.js!
+
+teal_mat = (0.12, 0.72, 0.62)
+brass_mat = (0.86, 0.66, 0.26)
+dark_steel = (0.14, 0.16, 0.20)
+cyan_glow = (0.25, 0.92, 1.0)
+
+dome = revolve([
+  (0.0, 0.22),
+  (1.06, 0.22),
+  (1.12, 0.38),
+  (0.98, 0.62),
+  (0.68, 0.80),
+  (0.32, 0.86),
+  (0.0, 0.88)
+], segs=28) | mat("primary_armor", color=teal_mat, metallic=0.55, roughness=0.32)
+
+# Brass equatorial impact bumper ring
+ring = torus(1.08, 0.075, segs=28, rings=10) | move(0, 0, 0.38)
+  | mat("brass_trim", color=brass_mat, metallic=0.84, roughness=0.26)
+
+# Upper weapon mount turret collar
+collar = cyl(0.42, 0.16, segs=20, axis="z") | move(0, 0, 0.82)
+  | mat("dark_steel", color=dark_steel, metallic=0.78, roughness=0.36)
+
+# 7 peacock-feather cooling vents fanning around rear arc
+vents = union([
+  box(0.36, 0.12, 0.10, at=(-0.82 * cos((i - 3) * 0.28), 0.82 * sin((i - 3) * 0.28), 0.58), rot=(0, -24, (i - 3) * -16))
+  for i in range(7)
+]) | mat("brass_vents", color=brass_mat, metallic=0.78, roughness=0.30)
+
+# Recessed front visor eyes
+visor = box(0.20, 0.62, 0.16, at=(0.94, 0.0, 0.50), rot=(0, 22, 0))
+  | mat("visor_bg", color=(0.04, 0.05, 0.07), metallic=0.2, roughness=0.6)
+eye_l = box(0.10, 0.18, 0.07, at=(1.01, 0.17, 0.52), rot=(-14, 18, -8))
+  | mat("eye_glow", color=cyan_glow, emissive=cyan_glow, roughness=0.12)
+eye_r = eye_l | mirror("y")
+

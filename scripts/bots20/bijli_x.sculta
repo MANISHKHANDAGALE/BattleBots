@@ -1,0 +1,22 @@
+hull = extrude2d([(-0.88,0.24),(0.96,0.20),(0.52,0.66),(-0.74,0.66)], -0.46, 0.46, plane="xz") | mat("p", color=(0.06,0.74,0.98), metallic=0.60, roughness=0.28)
+wing_l = box(0.76, 0.44, 0.08, at=(-0.38,0.62,0.58), rot=(18,0,-22)) | mat("c", color=(0.76,0.95,1.0), metallic=0.82, roughness=0.22)
+wing_r = wing_l | mirror("y")
+coil_l = torus(0.18, 0.045, segs=18, rings=8) | rot(0,90,0) | move(-0.22,0,0.82) | mat("e", color=(0.2,0.95,1.0), emissive=(0.1,0.85,1.0), roughness=0.15)
+drum = cyl(0.28, 0.96, segs=18, axis="y") | move(1.00,0,0.34) | mat("d", color=(0.16,0.20,0.28), metallic=0.82, roughness=0.30)
+
+visor = box(0.16, 0.45, 0.14, at=(0.67, 0, 0.52)) | mat("visor", color=(0.04,0.04,0.05), metallic=0.2, roughness=0.6)
+eye_l = box(0.10, 0.16, 0.07, at=(0.72, 0.16, 0.52), rot=(-16, 12, -8)) | mat("eye", color=(0.4,1.0,1.0), emissive=(0.4,1.0,1.0), roughness=0.15)
+eye_r = eye_l | mirror("y")
+
+
+tire_fl = cyl(0.3, 0.22, segs=18, axis="y") | move(0.48, 0.62, 0.3) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_fl = cyl(0.174, 0.240, segs=14, axis="y") | move(0.48, 0.62, 0.3) | mat("rim", color=(0.06,0.74,0.98), metallic=0.72, roughness=0.30)
+
+tire_fr = cyl(0.3, 0.22, segs=18, axis="y") | move(0.48, -0.62, 0.3) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_fr = cyl(0.174, 0.240, segs=14, axis="y") | move(0.48, -0.62, 0.3) | mat("rim", color=(0.06,0.74,0.98), metallic=0.72, roughness=0.30)
+
+tire_rl = cyl(0.3, 0.22, segs=18, axis="y") | move(-0.52, 0.62, 0.3) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_rl = cyl(0.174, 0.240, segs=14, axis="y") | move(-0.52, 0.62, 0.3) | mat("rim", color=(0.06,0.74,0.98), metallic=0.72, roughness=0.30)
+
+tire_rr = cyl(0.3, 0.22, segs=18, axis="y") | move(-0.52, -0.62, 0.3) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_rr = cyl(0.174, 0.240, segs=14, axis="y") | move(-0.52, -0.62, 0.3) | mat("rim", color=(0.06,0.74,0.98), metallic=0.72, roughness=0.30)

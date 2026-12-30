@@ -1,0 +1,24 @@
+hull = box(1.58, 1.18, 0.56, at=(0,0,0.50)) | mat("p", color=(0.44,0.48,0.54), metallic=0.68, roughness=0.38)
+cage_l = box(1.50, 0.12, 0.20, at=(0,0.64,0.44)) | mat("h", color=(0.96,0.68,0.12), metallic=0.45, roughness=0.38)
+cage_r = cage_l | mirror("y")
+stack_l = cyl(0.085, 0.62, segs=12, axis="z") | rot(0,-20,0) | move(-0.66,0.42,0.92) | mat("c", color=(0.82,0.86,0.90), metallic=0.92, roughness=0.20)
+stack_r = stack_l | mirror("y")
+shield = box(0.26, 1.56, 0.66, at=(0.92,0,0.48)) | mat("h", color=(0.96,0.68,0.12), metallic=0.58, roughness=0.32)
+anvil = box(0.56, 0.78, 0.34, at=(-0.05,0,0.92)) | mat("d", color=(0.18,0.20,0.24), metallic=0.80, roughness=0.34)
+
+visor = box(0.16, 0.53, 0.14, at=(0.79, 0, 0.58)) | mat("visor", color=(0.04,0.04,0.05), metallic=0.2, roughness=0.6)
+eye_l = box(0.10, 0.16, 0.07, at=(0.84, 0.19, 0.58), rot=(-16, 12, -8)) | mat("eye", color=(1.0,0.74,0.20), emissive=(1.0,0.74,0.20), roughness=0.15)
+eye_r = eye_l | mirror("y")
+
+
+tire_fl = cyl(0.34, 0.26, segs=18, axis="y") | move(0.48, 0.76, 0.34) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_fl = cyl(0.197, 0.280, segs=14, axis="y") | move(0.48, 0.76, 0.34) | mat("rim", color=(0.96,0.68,0.12), metallic=0.72, roughness=0.30)
+
+tire_fr = cyl(0.34, 0.26, segs=18, axis="y") | move(0.48, -0.76, 0.34) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_fr = cyl(0.197, 0.280, segs=14, axis="y") | move(0.48, -0.76, 0.34) | mat("rim", color=(0.96,0.68,0.12), metallic=0.72, roughness=0.30)
+
+tire_rl = cyl(0.34, 0.26, segs=18, axis="y") | move(-0.48, 0.76, 0.34) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_rl = cyl(0.197, 0.280, segs=14, axis="y") | move(-0.48, 0.76, 0.34) | mat("rim", color=(0.96,0.68,0.12), metallic=0.72, roughness=0.30)
+
+tire_rr = cyl(0.34, 0.26, segs=18, axis="y") | move(-0.48, -0.76, 0.34) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_rr = cyl(0.197, 0.280, segs=14, axis="y") | move(-0.48, -0.76, 0.34) | mat("rim", color=(0.96,0.68,0.12), metallic=0.72, roughness=0.30)

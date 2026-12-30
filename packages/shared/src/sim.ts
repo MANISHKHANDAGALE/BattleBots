@@ -1,0 +1,1723 @@
+import { AI_PRESETS, BOT_ROSTER_MAP, UPPER_PARTS, computeStats } from "./catalog.js";
+import { ARENA_LIST, DEFAULT_REMOTE_CONFIG } from "./config.js";
+import type {
+  ArenaId,
+  BotInput,
+  BotLoadout,
+  BotState,
+  FeedbackEvent,
+  KoReason,
+  MysteryItemType,
+  PowerPadType,
+  RemoteConfig,
+  SimulationState,
+} from "./types.js";
+
+let nextProjId = 1;
+let nextPadId = 1;
+let nextMineId = 1;
+
+function createBot(id: string, name: string, isPlayer: boolean, loadout: BotLoadout, angle: number): BotState {
+  const stats = computeStats(loadout);
+  const spawnR = 10.5;
+  return {
+    id,
+    name,
+    isPlayer,
+    loadout,
+    stats,
+    x: Math.cos(angle) * spawnR,
+    y: 4.5, // drop-in height for Bakugan crate unfold
+    z: Math.sin(angle) * spawnR,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    angle: Math.atan2(-Math.sin(angle), -Math.cos(angle)),
+    radius: 0.92 + Math.max(0, stats.mass - 1) * 0.14,
+    hp: stats.maxHp,
+    maxHp: stats.maxHp,
+    charge: 0,
+    alive: true,
+    eliminations: 0,
+    damageDealt: 0,
+    rank: 1,
+    deployTimer: 0.72,
+    overclockTimer: 0,
+    overdriveTimer: 0,
+    dashShieldTimer: 0,
+    invincibleTimer: 0,
+    spikeRingTimer: 0,
+    heldItem: null,
+    streakCount: 0,
+    comboCount: 0,
+    comboTimer: 0,
+    clutchActive: false,
+    stunTimer: 0,
+    flashTimer: 0,
+    attackCd: 0,
+    dashCd: 0,
+    empCd: 0,
+    patchCd: 0,
+    sideCd: 0,
+    attackAnimTimer: 0,
+    spinPhase: 0,
+    lastHitBy: null,
+    lastHitTimer: 0,
+  };
+}
+
+function createArenaPillars(arenaId: ArenaId = "mumbai_dockyard") {
+  if (arenaId === "jaipur_stepwell") {
+    // 6-pillar tight courtyard stepwell layout
+    return [0, 1, 2, 3, 4, 5].map((i) => {
+      const a = (i / 6) * Math.PI * 2;
+      return { id: `pillar_${i}`, x: Math.cos(a) * 8.4, z: Math.sin(a) * 8.4, radius: 1.05 };
+    });
+  }
+  if (arenaId === "ladakh_glacier") {
+    // 3 wide ice pillars leaving massive slippery drift lanes
+    return [0, 1, 2].map((i) => {
+      const a = (i / 3) * Math.PI * 2 - Math.PI / 2;
+      return { id: `pillar_${i}`, x: Math.cos(a) * 10.6, z: Math.sin(a) * 10.6, radius: 1.35 };
+    });
+  }
+  if (arenaId === "hyderabad_neon") {
+    // Tight inner neon pinball ring
+    return [0, 1, 2, 3].map((i) => {
+      const a = (i / 4) * Math.PI * 2;
+      return { id: `pillar_${i}`, x: Math.cos(a) * 6.2, z: Math.sin(a) * 6.2, radius: 0.92 };
+    });
+  }
+  if (arenaId === "sundarbans_mud") {
+    // 5 irregular jungle mangrove stump pillars
+    return [0, 1, 2, 3, 4].map((i) => {
+      const a = (i / 5) * Math.PI * 2 + 0.3;
+      const dist = i % 2 === 0 ? 7.6 : 12.2;
+      return { id: `pillar_${i}`, x: Math.cos(a) * dist, z: Math.sin(a) * dist, radius: 1.15 };
+    });
+  }
+  if (arenaId === "thar_scraplands") {
+    // 2 wide outer scrapyard pillars with open center brawl
+    return [
+      { id: "pillar_0", x: -11.4, z: 0, radius: 1.4 },
+      { id: "pillar_1", x: 11.4, z: 0, radius: 1.4 },
+    ];
+  }
+  if (arenaId === "varanasi_ghat") {
+    // 4 wide outer ghat pillars leaving an expansive festival center
+    return [0, 1, 2, 3].map((i) => {
+      const a = (i * Math.PI) / 2;
+      return { id: `pillar_${i}`, x: Math.cos(a) * 13.0, z: Math.sin(a) * 13.0, radius: 1.1 };
+    });
+  }
+  // Mumbai Dockyard: classic 4 diagonal bumper pillars
+  const dist = 9.2;
+  return [0, 1, 2, 3].map((i) => {
+    const a = (i * Math.PI) / 2 + Math.PI / 4;
+    return { id: `pillar_${i}`, x: Math.cos(a) * dist, z: Math.sin(a) * dist, radius: 1.05 };
+  });
+}
+
+function createScrapCrates(isTraining = false) {
+  if (isTraining) {
+    return [
+      { id: "crate_0", x: -8.5, z: -6.5, radius: 0.85, alive: true, respawnTimer: 0, reward: "charge" as const },
+      { id: "crate_1", x: -8.5, z: 6.5, radius: 0.85, alive: true, respawnTimer: 0, reward: "hp" as const },
+      { id: "crate_2", x: -12.0, z: 0, radius: 0.85, alive: true, respawnTimer: 0, reward: "mystery" as const },
+      { id: "crate_3", x: 11.5, z: 6.5, radius: 0.85, alive: true, respawnTimer: 0, reward: "mystery" as const },
+    ];
+  }
+  return [
+    { id: "crate_0", x: 0, z: -6.4, radius: 0.85, alive: true, respawnTimer: 0, reward: "charge" as const },
+    { id: "crate_1", x: 0, z: 6.4, radius: 0.85, alive: true, respawnTimer: 0, reward: "hp" as const },
+    { id: "crate_2", x: -7.2, z: 0, radius: 0.85, alive: true, respawnTimer: 0, reward: "mystery" as const },
+    { id: "crate_3", x: 7.2, z: 0, radius: 0.85, alive: true, respawnTimer: 0, reward: "mystery" as const },
+  ];
+}
+
+function createBoostStrips() {
+  const r = 12.6;
+  return [0, 1, 2, 3].map((i) => {
+    const a = (i * Math.PI) / 2;
+    return {
+      id: `boost_${i}`,
+      x: Math.cos(a) * r,
+      z: Math.sin(a) * r,
+      angle: a + Math.PI / 2,
+      radius: 2.1,
+    };
+  });
+}
+
+export function createTrainingState(playerLoadout: BotLoadout, arenaId: ArenaId = "mumbai_dockyard"): SimulationState {
+  const player = createBot("player", "YOU", true, { ...playerLoadout }, Math.PI * 0.5);
+  player.x = -3.8;
+  player.z = 0;
+  player.y = 0;
+  player.angle = 0;
+  player.deployTimer = 0.4;
+
+  const dummy = createBot(
+    "dummy",
+    "DUMMY BOT",
+    false,
+    { body: "lohar", front: "kawach_shield", upper: "hathoda_hammer", garage: "dhatu" },
+    0
+  );
+  dummy.x = 3.2;
+  dummy.z = 0;
+  dummy.y = 0;
+  dummy.angle = Math.PI;
+  dummy.deployTimer = 0.4;
+  dummy.maxHp = 180;
+  dummy.hp = 180;
+
+  return {
+    phase: "battle",
+    mode: "training",
+    arenaId,
+    time: 0,
+    timeRemaining: 999,
+    bots: [player, dummy],
+    projectiles: [],
+    pads: [
+      { id: `pad_${nextPadId++}`, type: "overcharge", x: 0, z: -4.2, radius: 1.5, life: 999, cooldown: 0 },
+      { id: `pad_${nextPadId++}`, type: "repair", x: 0, z: 4.2, radius: 1.5, life: 999, cooldown: 0 },
+    ],
+    pillars: createArenaPillars(arenaId),
+    crates: createScrapCrates(true),
+    mines: [],
+    boostStrips: createBoostStrips(),
+    crane: { active: false, x: 0, z: 0, radius: 2.3, timer: 0, maxTimer: 2.4, cooldown: 999 },
+    launchTimer: 0,
+    launchNeedle: 0.5,
+    launchDir: 1,
+    launchAttempted: true,
+    launchQuality: "none",
+    padSpawnTimer: 999,
+    winnerId: null,
+  };
+}
+
+export function createMatchState(playerLoadout: BotLoadout, playerName = "YOU", arenaId: ArenaId = "mumbai_dockyard"): SimulationState {
+  const bots: BotState[] = [];
+  const shuffled = [...AI_PRESETS].sort(() => Math.random() - 0.5).slice(0, 3);
+  bots.push(createBot("player", playerName, true, { ...playerLoadout }, Math.PI * 0.5));
+  shuffled.forEach((p, idx) => {
+    bots.push(createBot(`ai_${idx}`, p.name, false, { ...p.loadout }, Math.PI * 0.5 + ((idx + 1) * Math.PI) / 2));
+  });
+
+  return {
+    phase: "battle", // Instant action! No 3-second click mini-game blocking entry.
+    arenaId,
+    time: 0,
+    timeRemaining: DEFAULT_REMOTE_CONFIG.matchDuration,
+    bots: bots.map((b) => ({ ...b, y: 0, deployTimer: 0.48 })),
+    projectiles: [],
+    pads: [
+      { id: `pad_${nextPadId++}`, type: "overcharge", x: 0, z: 0, radius: 1.55, life: 16, cooldown: 0 },
+    ],
+    pillars: createArenaPillars(arenaId),
+    crates: createScrapCrates(false),
+    mines: [],
+    boostStrips: createBoostStrips(),
+    crane: {
+      active: false,
+      x: 0,
+      z: 0,
+      radius: 2.3,
+      timer: 0,
+      maxTimer: 2.4,
+      cooldown: 6.5,
+    },
+    launchTimer: 0,
+    launchNeedle: 0.5,
+    launchDir: 1,
+    launchAttempted: true,
+    launchQuality: "none",
+    padSpawnTimer: 5.5,
+    winnerId: null,
+  };
+}
+
+export function attemptLaunch(state: SimulationState, events: FeedbackEvent[]): void {
+  if (state.phase !== "launch" || state.launchAttempted) return;
+  state.launchAttempted = true;
+  const dist = Math.abs(state.launchNeedle - 0.5);
+  const player = state.bots.find((b) => b.isPlayer);
+  if (dist <= 0.13) {
+    state.launchQuality = "perfect";
+    if (player) {
+      player.overclockTimer = 3.2;
+      player.charge = 30;
+    }
+    events.push({ type: "soundEvent", cue: "launch_perfect" });
+    events.push({ type: "cameraZoom", amount: 1.6, ms: 260 });
+  } else if (dist <= 0.28) {
+    state.launchQuality = "good";
+    if (player) {
+      player.overclockTimer = 1.6;
+      player.charge = 15;
+    }
+    events.push({ type: "soundEvent", cue: "launch_go" });
+  } else {
+    state.launchQuality = "none";
+    events.push({ type: "soundEvent", cue: "countdown" });
+  }
+}
+
+export function computeAiInput(bot: BotState, state: SimulationState, cfg: RemoteConfig): BotInput {
+  const input: BotInput = {
+    moveX: 0,
+    moveZ: 0,
+    aimAngle: bot.angle,
+    attack: false,
+    dash: false,
+    emp: false,
+    patch: false,
+    overdrive: false,
+  };
+  if (!bot.alive || bot.stunTimer > 0) return input;
+
+  // Find nearest alive target
+  let target: BotState | null = null;
+  let bestDist = Infinity;
+  for (const other of state.bots) {
+    if (!other.alive || other.id === bot.id) continue;
+    const d = Math.hypot(other.x - bot.x, other.z - bot.z);
+    if (d < bestDist) {
+      bestDist = d;
+      target = other;
+    }
+  }
+
+  // 2D Potential-Flow Obstacle Avoidance: treat bumper pillars as smooth repulsive sources
+  // with tangential streamline deflection so AI bots flow gracefully around obstacles!
+  for (const pillar of state.pillars) {
+    const px = bot.x - pillar.x;
+    const pz = bot.z - pillar.z;
+    const pd = Math.hypot(px, pz);
+    const influence = pillar.radius + bot.radius + 3.2;
+    if (pd > 0.01 && pd < influence) {
+      const strength = Math.pow(1 - pd / influence, 2) * 2.4;
+      const nx = px / pd;
+      const nz = pz / pd;
+      // Radial repulsion + smooth tangential swirl
+      input.moveX += (nx - nz * 0.55) * strength;
+      input.moveZ += (nz + nx * 0.55) * strength;
+    }
+  }
+
+  // Boids Separation Steering: prevent AI bots from clumping into a single unfair dogpile!
+  for (const other of state.bots) {
+    if (!other.alive || other.id === bot.id || other.isPlayer) continue;
+    const sx = bot.x - other.x;
+    const sz = bot.z - other.z;
+    const sd = Math.hypot(sx, sz);
+    if (sd > 0.01 && sd < 5.5) {
+      const sep = (1 - sd / 5.5) * 0.85;
+      input.moveX += (sx / sd) * sep;
+      input.moveZ += (sz / sd) * sep;
+    }
+  }
+
+  // Danger avoidance: crane slam or enclosed stadium wall
+    const rFromCenter = Math.hypot(bot.x, bot.z);
+    if (rFromCenter > cfg.arenaRadius * 0.84) {
+    input.moveX -= (bot.x / Math.max(0.01, rFromCenter)) * 1.4;
+    input.moveZ -= (bot.z / Math.max(0.01, rFromCenter)) * 1.4;
+  }
+
+  if (state.crane.active && state.crane.timer < 1.35) {
+    const cx = bot.x - state.crane.x;
+    const cz = bot.z - state.crane.z;
+    const cd = Math.hypot(cx, cz);
+    if (cd < state.crane.radius + 1.4) {
+      input.moveX += (cx / Math.max(0.01, cd)) * 1.8;
+      input.moveZ += (cz / Math.max(0.01, cd)) * 1.8;
+      if (bot.dashCd <= 0) input.dash = true;
+    }
+  }
+
+  // Low HP patch (human-like hesitation — less spammy than before!)
+  if (bot.hp < bot.maxHp * 0.34 && bot.patchCd <= 0 && Math.random() < 0.04) {
+    input.patch = true;
+  }
+
+  if (bot.hp < bot.maxHp * 0.55) {
+    const repair = state.pads.find((p) => p.type === "repair" && p.cooldown <= 0);
+    if (repair) {
+      const rx = repair.x - bot.x;
+      const rz = repair.z - bot.z;
+      const rd = Math.hypot(rx, rz);
+      if (rd > 0.4) {
+        input.moveX += rx / rd;
+        input.moveZ += rz / rd;
+      }
+    }
+  }
+
+  if (target) {
+    const dx = target.x - bot.x;
+    const dz = target.z - bot.z;
+    const d = Math.hypot(dx, dz);
+    // Natural human-like aim jitter so AI doesn't have 100% laser precision
+    const jitter = Math.sin(state.time * 2.7 + bot.x * 0.5) * 0.22;
+    input.aimAngle = Math.atan2(dz, dx) + jitter;
+
+    const desiredRange = bot.loadout.upper === "agni_rocket" || bot.loadout.upper === "vajra_mortar" ? 6.2 : 2.6;
+    const dirX = dx / Math.max(0.01, d);
+    const dirZ = dz / Math.max(0.01, d);
+
+    if (d > desiredRange) {
+      input.moveX += dirX * 0.88;
+      input.moveZ += dirZ * 0.88;
+    } else if (d < desiredRange * 0.65 && (bot.loadout.upper === "agni_rocket" || bot.loadout.upper === "vajra_mortar")) {
+      input.moveX -= dirX * 0.55;
+      input.moveZ -= dirZ * 0.55;
+    } else {
+      // Gentle orbit strafe (less relentless than before)
+      input.moveX += -dirZ * 0.48 + dirX * 0.22;
+      input.moveZ += dirX * 0.48 + dirZ * 0.22;
+    }
+
+    // Fair human reaction window (~0.25s hesitation instead of frame-1 60Hz instant hits!)
+    if (d < 3.4 && bot.attackCd <= 0 && Math.random() < 0.085) {
+      input.attack = true;
+    } else if ((bot.loadout.upper === "agni_rocket" || bot.loadout.upper === "vajra_mortar") && d < 10.5 && bot.attackCd <= 0 && Math.random() < 0.05) {
+      input.attack = true;
+    }
+
+    if (d > 4.5 && d < 8.0 && bot.dashCd <= 0 && Math.random() < 0.008) {
+      input.dash = true;
+    }
+    if (d < 3.6 && bot.empCd <= 0 && Math.random() < 0.006) {
+      input.emp = true;
+    }
+    if (bot.charge >= 100 && d < 4.5 && Math.random() < 0.03) {
+      input.overdrive = true;
+    }
+  }
+
+  const len = Math.hypot(input.moveX, input.moveZ);
+  if (len > 1) {
+    input.moveX /= len;
+    input.moveZ /= len;
+  }
+  return input;
+}
+
+function applyDamage(
+  target: BotState,
+  attacker: BotState | null,
+  amount: number,
+  kbX: number,
+  kbZ: number,
+  isHeavyHit: boolean,
+  events: FeedbackEvent[],
+  cfg: RemoteConfig
+): void {
+  if (!target.alive) return;
+  if (target.invincibleTimer > 0) {
+    events.push({ type: "sparks", x: target.x, y: Math.max(0.7, target.y + 0.8), z: target.z, color: "#ffd166", count: 6, speed: 5 });
+    return;
+  }
+  const isHeavy = isHeavyHit;
+  // Brief dash deflect frames reward aggressive dodging (50% damage reduction)
+  const shieldMult = target.dashShieldTimer > 0 ? 0.5 : 1.0;
+
+  // Directional Armor & Flanking Crits (makes positioning & drifting matter!)
+  const atkPower = attacker?.loadout.presetId ? BOT_ROSTER_MAP[attacker.loadout.presetId]?.power : undefined;
+  const tgtPower = target.loadout.presetId ? BOT_ROSTER_MAP[target.loadout.presetId]?.power : undefined;
+
+  let armorMult = tgtPower === "iron_guard" ? 0.82 : 1.0;
+  let flankTag: string | null = null;
+  if (attacker) {
+    const toAtkX = attacker.x - target.x;
+    const toAtkZ = attacker.z - target.z;
+    const toAtkLen = Math.hypot(toAtkX, toAtkZ) || 1;
+    const fwdX = Math.cos(target.angle);
+    const fwdZ = Math.sin(target.angle);
+    const facingDot = (toAtkX * fwdX + toAtkZ * fwdZ) / toAtkLen;
+    if (facingDot < -0.32) {
+      if (target.loadout.side === "side_skirts") {
+        flankTag = "SKIRT!";
+      } else {
+        armorMult *= atkPower === "thermal_burn" ? 1.7 : 1.45;
+        flankTag = "FLANK!";
+      }
+      if (target.loadout.back === "tail_spike") {
+        attacker.hp = Math.max(1, attacker.hp - 6);
+      }
+    } else if (
+      atkPower !== "armor_pierce" &&
+      attacker.loadout.upper !== "hathoda_hammer" &&
+      attacker.loadout.front !== "daant_crusher" &&
+      attacker.loadout.front !== "spike_forks" &&
+      facingDot > 0.55 &&
+      (target.loadout.front === "kawach_shield" || target.loadout.front === "phatak_wedge")
+    ) {
+      armorMult *= 0.65;
+      flankTag = "BLOCK";
+      attacker.vx -= (toAtkX / toAtkLen) * 5.2;
+      attacker.vz -= (toAtkZ / toAtkLen) * 5.2;
+    }
+    if (target.loadout.side === "spike_rails") {
+      attacker.hp = Math.max(1, attacker.hp - Math.round(amount * 0.18));
+    }
+    // Unique signature passives!
+    if (atkPower === "bleed_shred" && target.hp < target.maxHp * 0.6) armorMult *= 1.2;
+    if (atkPower === "overheat_saw" && attacker.comboCount >= 2) armorMult *= 1 + attacker.comboCount * 0.08;
+    if (atkPower === "arc_chain") target.charge = Math.max(0, target.charge - 10);
+    if (atkPower === "scrap_leech") attacker.hp = Math.min(attacker.maxHp, attacker.hp + 3);
+    if (atkPower === "tusk_slam" && isHeavy) target.stunTimer = Math.max(target.stunTimer, 0.35);
+    if (atkPower === "shock_stun" && isHeavy) target.stunTimer = Math.max(target.stunTimer, 0.5);
+    if (tgtPower === "thorns_reflect" && !attacker.clutchActive) {
+      attacker.hp = Math.max(1, attacker.hp - Math.round(amount * 0.16));
+    }
+  }
+
+  // Fair AI damage scaling so 3-bot Knockout stays exciting & winnable!
+  const fairnessMult = attacker && !attacker.isPlayer && target.isPlayer ? 0.72 : 1.0;
+  const dmg = Math.max(1, Math.round(amount * shieldMult * armorMult * fairnessMult));
+  target.hp = Math.max(0, target.hp - dmg);
+  target.vx += (kbX * shieldMult * (flankTag === "BLOCK" ? 0.55 : 1.0)) / Math.max(0.7, target.stats.mass);
+  target.vz += (kbZ * shieldMult * (flankTag === "BLOCK" ? 0.55 : 1.0)) / Math.max(0.7, target.stats.mass);
+  // Subtle physical spin-kick torque on side impacts
+  if (isHeavy) {
+    target.angle += (Math.random() - 0.5) * 0.32;
+  }
+
+  // Airborne pop / flipper toss physics — grounded & weighty!
+  // Only actual Flippers (tala_flipper / phatak_wedge) launch bots high; normal hits give a small crisp hop.
+  if (isHeavy && target.y <= 0.15) {
+    const isFlipper = attacker?.loadout.front === "tala_flipper" || attacker?.loadout.front === "phatak_wedge";
+    const lift = isFlipper ? 8.4 : 2.6;
+    target.vy = Math.max(target.vy, lift);
+  }
+  // Overhead Hammer impulse stun (real BattleBots axe/hammer pin!)
+  if (attacker?.loadout.upper === "hathoda_hammer" && isHeavy) {
+    target.stunTimer = Math.max(target.stunTimer, 0.62);
+  }
+
+  target.flashTimer = 0.085;
+  target.charge = Math.min(100, target.charge + 6);
+
+  if (attacker) {
+    attacker.damageDealt += dmg;
+    attacker.comboCount = attacker.comboTimer > 0 ? Math.min(9, attacker.comboCount + 1) : 1;
+    attacker.comboTimer = 3.2;
+    const comboBonus = 1 + (attacker.comboCount - 1) * 0.12;
+    attacker.charge = Math.min(100, attacker.charge + dmg * 0.65 * attacker.stats.chargeGain * comboBonus);
+    target.lastHitBy = attacker.id;
+    target.lastHitTimer = 4.0;
+    if (attacker.isPlayer && attacker.comboCount >= 2) {
+      events.push({
+        type: "floatingText",
+        x: attacker.x,
+        y: attacker.y + 2.35,
+        z: attacker.z,
+        text: `${attacker.comboCount}x COMBO!`,
+        color: "#00e5ff",
+        scale: 1.05,
+      });
+    }
+  }
+
+  events.push({ type: "impactFlash", botId: target.id, ms: 75 });
+  events.push({
+    type: "floatingText",
+    x: target.x,
+    y: target.y + 1.85,
+    z: target.z,
+    text: flankTag === "FLANK!" ? `CRIT -${dmg}!` : flankTag === "BLOCK" ? `-${dmg}` : `-${dmg}`,
+    color: flankTag === "FLANK!" ? "#ff9f1c" : flankTag === "BLOCK" ? "#9aa5b1" : isHeavy ? "#ffcf33" : "#ffffff",
+    scale: flankTag === "FLANK!" ? 1.32 : isHeavy ? 1.2 : 0.95,
+  });
+  events.push({
+    type: "sparks",
+    x: target.x,
+    y: Math.max(0.7, target.y + 0.8),
+    z: target.z,
+    color: isHeavy ? "#ffae00" : "#ffd166",
+    count: isHeavy ? 16 : 8,
+    speed: isHeavy ? 8.5 : 5.5,
+  });
+
+  if (isHeavy) {
+    events.push({ type: "freezeFrame", ms: 40 });
+    events.push({ type: "cameraShake", intensity: 0.42, dirX: kbX, dirZ: kbZ });
+    events.push({ type: "soundEvent", cue: "hit_heavy" });
+  } else {
+    events.push({ type: "cameraShake", intensity: 0.16, dirX: kbX, dirZ: kbZ });
+    events.push({ type: "soundEvent", cue: "hit_light" });
+  }
+
+  // Clutch Core Overdrive trigger (<25% HP)
+  if (!target.clutchActive && target.hp > 0 && target.hp <= target.maxHp * cfg.clutchHpThreshold) {
+    target.clutchActive = true;
+    events.push({
+      type: "floatingText",
+      x: target.x,
+      y: target.y + 2.4,
+      z: target.z,
+      text: "CLUTCH!",
+      color: "#ff4757",
+      scale: 1.2,
+    });
+    events.push({ type: "ringWave", x: target.x, z: target.z, color: "#ff4757", maxRadius: 3.4 });
+  }
+
+  // Jugaad Burst KO check (heavy hit on weakened bot)
+  const canBurst =
+    isHeavy &&
+    dmg >= cfg.burstHitDamage &&
+    target.hp > 0 &&
+    target.hp <= target.maxHp * cfg.burstHpThreshold;
+
+  if (canBurst) {
+    target.hp = 0;
+    eliminateBot(target, attacker, "burst", events);
+  } else if (target.hp <= 0) {
+    eliminateBot(target, attacker, "drain", events);
+  }
+}
+
+function eliminateBot(
+  target: BotState,
+  attacker: BotState | null,
+  reason: KoReason,
+  events: FeedbackEvent[]
+): void {
+  if (!target.alive) return;
+  target.alive = false;
+  target.koReason = reason;
+  if (attacker && attacker.id !== target.id) {
+    attacker.eliminations += 1;
+    attacker.streakCount += 1;
+    attacker.charge = Math.min(100, attacker.charge + 25);
+    events.push({
+      type: "killFeed",
+      killer: attacker.name,
+      victim: target.name,
+      reason,
+      streak: attacker.streakCount,
+    });
+  } else {
+    events.push({
+      type: "killFeed",
+      killer: reason === "ring_out" ? "ARENA" : "HAZARD",
+      victim: target.name,
+      reason,
+      streak: 0,
+    });
+  }
+
+  const label = reason === "burst" ? "BURST KO!" : reason === "ring_out" ? "RING OUT!" : "KO!";
+  const color = reason === "burst" ? "#ff9f1c" : reason === "ring_out" ? "#00e5ff" : "#ff4d6d";
+
+  events.push({ type: "freezeFrame", ms: reason === "burst" ? 85 : 55 });
+  events.push({ type: "cameraZoom", amount: 2.2, ms: 340 });
+  events.push({ type: "cameraShake", intensity: 0.72, dirX: target.vx, dirZ: target.vz });
+  events.push({ type: "burstDebris", botId: target.id, x: target.x, y: Math.max(0.6, target.y + 0.7), z: target.z, color });
+  events.push({ type: "ringWave", x: target.x, z: target.z, color, maxRadius: 5.5 });
+  events.push({ type: "floatingText", x: target.x, y: Math.max(1.5, target.y + 2.2), z: target.z, text: label, color, scale: 1.55 });
+  events.push({
+    type: "soundEvent",
+    cue: reason === "burst" ? "burst_ko" : reason === "ring_out" ? "ring_out" : "drain_ko",
+  });
+}
+
+function rankBots(state: SimulationState): void {
+  const alive = state.bots.filter((b) => b.alive);
+  const dead = state.bots.filter((b) => !b.alive);
+  alive.sort((a, b) => b.hp - a.hp || b.eliminations - a.eliminations);
+  alive.forEach((b, i) => (b.rank = i + 1));
+  dead.sort((a, b) => b.eliminations - a.eliminations || b.damageDealt - a.damageDealt);
+  dead.forEach((b, i) => (b.rank = alive.length + i + 1));
+}
+
+export function stepSimulation(
+  state: SimulationState,
+  dt: number,
+  playerInputOrMap: BotInput | Record<string, BotInput>,
+  events: FeedbackEvent[],
+  cfg: RemoteConfig = DEFAULT_REMOTE_CONFIG
+): void {
+  const isInputMap = !("moveX" in playerInputOrMap);
+  state.time += dt;
+
+  // Launch timing gauge phase
+  if (state.phase === "launch") {
+    state.launchNeedle += state.launchDir * dt * 1.45;
+    if (state.launchNeedle >= 1) {
+      state.launchNeedle = 1;
+      state.launchDir = -1;
+    } else if (state.launchNeedle <= 0) {
+      state.launchNeedle = 0;
+      state.launchDir = 1;
+    }
+
+    const prevSec = Math.ceil(state.launchTimer);
+    state.launchTimer = Math.max(0, state.launchTimer - dt);
+    const nextSec = Math.ceil(state.launchTimer);
+    if (nextSec !== prevSec && nextSec > 0) {
+      events.push({ type: "soundEvent", cue: "countdown" });
+    }
+
+    // Bots descend slightly during countdown
+    for (const bot of state.bots) {
+      bot.y = Math.max(0.8, 0.8 + (state.launchTimer / 2.7) * 3.8);
+    }
+
+    if (state.launchTimer <= 0) {
+      state.phase = "battle";
+      events.push({ type: "soundEvent", cue: "deploy" });
+      events.push({ type: "cameraShake", intensity: 0.32, dirX: 0, dirZ: 1 });
+      for (const bot of state.bots) {
+        bot.y = 0;
+        bot.deployTimer = 0.72;
+        events.push({ type: "sparks", x: bot.x, y: 0.5, z: bot.z, color: "#ffd166", count: 10, speed: 5 });
+        events.push({ type: "ringWave", x: bot.x, z: bot.z, color: bot.isPlayer ? "#ffb830" : "#64dfdf", maxRadius: 2.6 });
+      }
+      if (state.launchQuality === "perfect") {
+        const p = state.bots.find((b) => b.isPlayer);
+        if (p) {
+          events.push({
+            type: "floatingText",
+            x: p.x,
+            y: 2.4,
+            z: p.z,
+            text: "OVERCLOCK!",
+            color: "#ffb830",
+            scale: 1.4,
+          });
+        }
+      }
+    }
+    return;
+  }
+
+  if (state.phase !== "battle") return;
+
+  state.timeRemaining = Math.max(0, state.timeRemaining - dt);
+
+  // Update Power Pad spawning
+  state.padSpawnTimer -= dt;
+  if (state.padSpawnTimer <= 0 && state.pads.length < 3) {
+    state.padSpawnTimer = cfg.padSpawnInterval;
+    const types: PowerPadType[] = ["overcharge", "repair", "magnet"];
+    const type = types[Math.floor(Math.random() * types.length)];
+    const a = Math.random() * Math.PI * 2;
+    const r = 2.0 + Math.random() * 5.8;
+    state.pads.push({
+      id: `pad_${nextPadId++}`,
+      type,
+      x: Math.cos(a) * r,
+      z: Math.sin(a) * r,
+      radius: 1.5,
+      life: 14,
+      cooldown: 0,
+    });
+  }
+
+  for (let i = state.pads.length - 1; i >= 0; i--) {
+    const p = state.pads[i];
+    p.life -= dt;
+    p.cooldown = Math.max(0, p.cooldown - dt);
+    if (p.life <= 0) state.pads.splice(i, 1);
+  }
+
+  // Update Crane Drop Hazard
+  const crane = state.crane;
+  if (!crane.active) {
+    crane.cooldown -= dt;
+    if (crane.cooldown <= 0) {
+      const aliveBots = state.bots.filter((b) => b.alive);
+      const pick = aliveBots[Math.floor(Math.random() * aliveBots.length)];
+      crane.active = true;
+      crane.x = pick ? pick.x * 0.7 : (Math.random() - 0.5) * 8;
+      crane.z = pick ? pick.z * 0.7 : (Math.random() - 0.5) * 8;
+      crane.timer = crane.maxTimer;
+      crane.cooldown = cfg.craneCooldown;
+    }
+  } else {
+    crane.timer -= dt;
+    if (crane.timer <= 0) {
+      crane.active = false;
+      events.push({ type: "soundEvent", cue: "crane_slam" });
+      events.push({ type: "cameraShake", intensity: 0.6, dirX: 0, dirZ: 1 });
+      events.push({ type: "ringWave", x: crane.x, z: crane.z, color: "#ff5a36", maxRadius: crane.radius * 2.1 });
+      events.push({ type: "sparks", x: crane.x, y: 0.6, z: crane.z, color: "#ff7f50", count: 22, speed: 9.5 });
+
+      for (const bot of state.bots) {
+        if (!bot.alive) continue;
+        const dx = bot.x - crane.x;
+        const dz = bot.z - crane.z;
+        const d = Math.hypot(dx, dz);
+        if (d < crane.radius + bot.radius) {
+          const nx = dx / Math.max(0.05, d);
+          const nz = dz / Math.max(0.05, d);
+          applyDamage(bot, null, 22, nx * 16, nz * 16, true, events, cfg);
+        }
+      }
+    }
+  }
+
+  // Step each bot (with real per-terrain traction physics!)
+  const terrainFric =
+    (state.arenaId ? ARENA_LIST.find((a) => a.id === state.arenaId)?.frictionMult : undefined) ?? 1.0;
+  for (const bot of state.bots) {
+    if (!bot.alive) continue;
+
+    bot.deployTimer = Math.max(0, bot.deployTimer - dt);
+    bot.overclockTimer = Math.max(0, bot.overclockTimer - dt);
+    bot.overdriveTimer = Math.max(0, bot.overdriveTimer - dt);
+    bot.dashShieldTimer = Math.max(0, bot.dashShieldTimer - dt);
+    bot.invincibleTimer = Math.max(0, bot.invincibleTimer - dt);
+    bot.spikeRingTimer = Math.max(0, bot.spikeRingTimer - dt);
+    bot.comboTimer = Math.max(0, bot.comboTimer - dt);
+    if (bot.comboTimer <= 0) bot.comboCount = 0;
+    bot.stunTimer = Math.max(0, bot.stunTimer - dt);
+    bot.flashTimer = Math.max(0, bot.flashTimer - dt);
+    bot.attackCd = Math.max(0, bot.attackCd - dt);
+    bot.dashCd = Math.max(0, bot.dashCd - dt);
+    bot.empCd = Math.max(0, bot.empCd - dt);
+    bot.patchCd = Math.max(0, bot.patchCd - dt);
+    bot.sideCd = Math.max(0, bot.sideCd - dt);
+    bot.attackAnimTimer = Math.max(0, bot.attackAnimTimer - dt);
+    bot.lastHitTimer = Math.max(0, bot.lastHitTimer - dt);
+    if (bot.lastHitTimer <= 0) bot.lastHitBy = null;
+
+    bot.spinPhase += dt * (bot.overdriveTimer > 0 ? 22 : bot.overclockTimer > 0 ? 15 : 8);
+
+    const input =
+      state.mode === "training" && bot.id === "dummy"
+        ? { moveX: 0, moveZ: 0, aimAngle: bot.angle, attack: false, dash: false, emp: false, patch: false, overdrive: false }
+        : isInputMap
+        ? (playerInputOrMap as Record<string, BotInput>)[bot.id] ?? computeAiInput(bot, state, cfg)
+        : bot.isPlayer
+        ? (playerInputOrMap as BotInput)
+        : computeAiInput(bot, state, cfg);
+    const speedMult =
+      (bot.overclockTimer > 0 ? 1.28 : 1) *
+      (bot.overdriveTimer > 0 ? 1.25 : 1) *
+      (bot.clutchActive ? 1.12 : 1);
+
+    if (bot.stunTimer <= 0) {
+      bot.vx += input.moveX * bot.stats.accel * speedMult * dt;
+      bot.vz += input.moveZ * bot.stats.accel * speedMult * dt;
+
+      // Smooth turn toward aimAngle
+      let diff = input.aimAngle - bot.angle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      bot.angle += diff * Math.min(1, dt * 13);
+
+      // Dash (with brief deflect frames!)
+      if (input.dash && bot.dashCd <= 0) {
+        bot.dashCd = 2.3;
+        bot.dashShieldTimer = 0.24;
+        const dx = input.moveX !== 0 || input.moveZ !== 0 ? input.moveX : Math.cos(bot.angle);
+        const dz = input.moveX !== 0 || input.moveZ !== 0 ? input.moveZ : Math.sin(bot.angle);
+        const dlen = Math.hypot(dx, dz) || 1;
+        bot.vx += (dx / dlen) * 18.2;
+        bot.vz += (dz / dlen) * 18.2;
+        events.push({ type: "sparks", x: bot.x, y: 0.4, z: bot.z, color: "#72efdd", count: 10, speed: 5.5 });
+        events.push({ type: "ringWave", x: bot.x, z: bot.z, color: "#72efdd", maxRadius: 2.0 });
+        events.push({ type: "soundEvent", cue: "dash" });
+      }
+
+      // EMP Pulse (Q)
+      if (input.emp && bot.empCd <= 0) {
+        bot.empCd = 7.5;
+        events.push({ type: "ringWave", x: bot.x, z: bot.z, color: "#00c2ff", maxRadius: 4.5 });
+        events.push({ type: "soundEvent", cue: "emp" });
+        events.push({ type: "floatingText", x: bot.x, y: 2.1, z: bot.z, text: "EMP!", color: "#00e5ff", scale: 1.05 });
+        for (const other of state.bots) {
+          if (!other.alive || other.id === bot.id) continue;
+          const dx = other.x - bot.x;
+          const dz = other.z - bot.z;
+          const d = Math.hypot(dx, dz);
+          if (d < 4.5 + other.radius) {
+            const nx = dx / Math.max(0.05, d);
+            const nz = dz / Math.max(0.05, d);
+            other.stunTimer = Math.max(other.stunTimer, 0.85);
+            other.charge = Math.max(0, other.charge - 18);
+            applyDamage(other, bot, 9, nx * 11, nz * 11, false, events, cfg);
+          }
+        }
+      }
+
+      // Duct-Tape Patch (E)
+      if (input.patch && bot.patchCd <= 0) {
+        bot.patchCd = 9.0;
+        const heal = 28;
+        bot.hp = Math.min(bot.maxHp, bot.hp + heal);
+        if (bot.hp > bot.maxHp * cfg.clutchHpThreshold) bot.clutchActive = false;
+        events.push({ type: "ringWave", x: bot.x, z: bot.z, color: "#2ecc71", maxRadius: 2.5 });
+        events.push({ type: "floatingText", x: bot.x, y: 2.1, z: bot.z, text: `+${heal} HP`, color: "#2ecc71", scale: 1.1 });
+        events.push({ type: "soundEvent", cue: "patch" });
+      }
+
+      // Active SIDE Weapon Trigger (F key / [F] SIDE button!)
+      if (input.sideAction && bot.sideCd <= 0) {
+        const sType = bot.loadout.side ?? "none";
+        bot.sideCd = sType === "grappler_hook" ? 3.0 : sType === "taser_coils" ? 3.8 : 3.2;
+        if (sType === "taser_coils") {
+          events.push({ type: "ringWave", x: bot.x, z: bot.z, color: "#38d9f5", maxRadius: 7.2 });
+          events.push({ type: "soundEvent", cue: "emp" });
+          events.push({ type: "floatingText", x: bot.x, y: 2.2, z: bot.z, text: "TESLA NOVA!", color: "#38d9f5", scale: 1.2 });
+          for (const other of state.bots) {
+            if (!other.alive || other.id === bot.id) continue;
+            const dx = other.x - bot.x;
+            const dz = other.z - bot.z;
+            const d = Math.hypot(dx, dz);
+            if (d < 7.2 + other.radius) {
+              other.stunTimer = Math.max(other.stunTimer, 1.25);
+              // Visual electric arc sparks along the lightning line!
+              for (const t of [0.25, 0.5, 0.75]) {
+                events.push({
+                  type: "sparks",
+                  x: bot.x + dx * t,
+                  y: 0.9,
+                  z: bot.z + dz * t,
+                  color: "#38d9f5",
+                  count: 6,
+                  speed: 5.5,
+                });
+              }
+              events.push({ type: "floatingText", x: other.x, y: 2.35, z: other.z, text: "PARALYZED!", color: "#38d9f5", scale: 1.05 });
+              applyDamage(other, bot, 18, (dx / Math.max(0.1, d)) * 7, (dz / Math.max(0.1, d)) * 7, false, events, cfg);
+            }
+          }
+        } else if (sType === "grappler_hook") {
+          events.push({ type: "ringWave", x: bot.x, z: bot.z, color: "#ffd166", maxRadius: 3.4 });
+          events.push({ type: "soundEvent", cue: "dash" });
+          let target: BotState | null = null;
+          let bestD = 17.5; // True LONG-DISTANCE harpoon grapple!
+          for (const other of state.bots) {
+            if (!other.alive || other.id === bot.id) continue;
+            const d = Math.hypot(other.x - bot.x, other.z - bot.z);
+            if (d < bestD) { bestD = d; target = other; }
+          }
+          if (target) {
+            const dx = bot.x - target.x;
+            const dz = bot.z - target.z;
+            const d = Math.max(0.1, Math.hypot(dx, dz));
+            // Paralyze + hard-yank straight toward your front weapon!
+            target.stunTimer = Math.max(target.stunTimer, 1.15);
+            target.vx = (dx / d) * 20.5;
+            target.vz = (dz / d) * 20.5;
+            // Visible harpoon chain spark trail from bot to target
+            for (const t of [0.15, 0.3, 0.45, 0.6, 0.75, 0.9]) {
+              events.push({
+                type: "sparks",
+                x: target.x + dx * t,
+                y: 0.85,
+                z: target.z + dz * t,
+                color: "#ffd166",
+                count: 4,
+                speed: 3.5,
+              });
+            }
+            events.push({ type: "floatingText", x: target.x, y: 2.3, z: target.z, text: "GRAPPLED + STUN!", color: "#ffd166", scale: 1.2 });
+            applyDamage(target, bot, 8, (dx / d) * 4, (dz / d) * 4, false, events, cfg);
+          } else {
+            events.push({ type: "floatingText", x: bot.x, y: 2.1, z: bot.z, text: "NO TARGET", color: "#94a3b8", scale: 0.95 });
+          }
+        } else if (sType === "flame_jets") {
+          events.push({ type: "ringWave", x: bot.x, z: bot.z, color: "#ff7a18", maxRadius: 6.8 });
+          events.push({ type: "sparks", x: bot.x, y: 0.7, z: bot.z, color: "#ff7a18", count: 24, speed: 10 });
+          events.push({ type: "soundEvent", cue: "rocket" });
+          events.push({ type: "floatingText", x: bot.x, y: 2.2, z: bot.z, text: "INFERNO BLAST!", color: "#ff7a18", scale: 1.2 });
+          for (const other of state.bots) {
+            if (!other.alive || other.id === bot.id) continue;
+            const dx = other.x - bot.x;
+            const dz = other.z - bot.z;
+            const d = Math.hypot(dx, dz);
+            if (d < 6.8 + other.radius) {
+              other.stunTimer = Math.max(other.stunTimer, 0.45);
+              events.push({ type: "floatingText", x: other.x, y: 2.25, z: other.z, text: "BURN!", color: "#ff7a18", scale: 1.05 });
+              applyDamage(other, bot, 24, (dx / Math.max(0.1, d)) * 12, (dz / Math.max(0.1, d)) * 12, true, events, cfg);
+            }
+          }
+        } else if (sType === "buzz_saws") {
+          const dirX = Math.cos(bot.angle);
+          const dirZ = Math.sin(bot.angle);
+          bot.vx += dirX * 9.5;
+          bot.vz += dirZ * 9.5;
+          events.push({ type: "ringWave", x: bot.x, z: bot.z, color: "#e2e8f0", maxRadius: 5.4 });
+          events.push({ type: "soundEvent", cue: "saw" });
+          events.push({ type: "floatingText", x: bot.x, y: 2.2, z: bot.z, text: "SHRED SURGE!", color: "#f4f1ea", scale: 1.2 });
+          for (const other of state.bots) {
+            if (!other.alive || other.id === bot.id) continue;
+            const dx = other.x - bot.x;
+            const dz = other.z - bot.z;
+            const d = Math.hypot(dx, dz);
+            if (d < 5.4 + other.radius) {
+              other.stunTimer = Math.max(other.stunTimer, 0.4);
+              applyDamage(other, bot, 22, (dx / Math.max(0.1, d)) * 11, (dz / Math.max(0.1, d)) * 11, true, events, cfg);
+            }
+          }
+        } else {
+          // Stock / skirts / spikes / wings: crisp deflect burst!
+          bot.dashShieldTimer = 0.85;
+          events.push({ type: "ringWave", x: bot.x, z: bot.z, color: "#ffb24d", maxRadius: 3.2 });
+          events.push({ type: "soundEvent", cue: "dash" });
+          events.push({ type: "floatingText", x: bot.x, y: 2.1, z: bot.z, text: "GUARD!", color: "#ffb24d", scale: 1.05 });
+        }
+      }
+
+      // SmashKarts Mystery Item (G)
+      if (input.useItem && bot.heldItem) {
+        const item = bot.heldItem;
+        bot.heldItem = null;
+        const dirX = Math.cos(bot.angle);
+        const dirZ = Math.sin(bot.angle);
+        if (item === "rocket") {
+          state.projectiles.push({
+            id: `proj_${nextProjId++}`,
+            ownerId: bot.id,
+            x: bot.x + dirX * (bot.radius + 0.55),
+            y: 0.9,
+            z: bot.z + dirZ * (bot.radius + 0.55),
+            vx: dirX * 24,
+            vz: dirZ * 24,
+            life: 1.6,
+            damage: 28,
+            knockback: 18,
+            color: "#ff3b30",
+          });
+          events.push({ type: "soundEvent", cue: "rocket" });
+          events.push({ type: "floatingText", x: bot.x, y: 2.2, z: bot.z, text: "ROCKET!", color: "#ff3b30", scale: 1.2 });
+        } else if (item === "mine") {
+          state.mines.push({
+            id: `mine_${nextMineId++}`,
+            ownerId: bot.id,
+            x: bot.x - dirX * (bot.radius + 0.9),
+            z: bot.z - dirZ * (bot.radius + 0.9),
+            radius: 1.25,
+            life: 14,
+            armTimer: 0.65,
+          });
+          events.push({ type: "soundEvent", cue: "pad_pickup" });
+          events.push({ type: "floatingText", x: bot.x, y: 2.2, z: bot.z, text: "MINE DROP!", color: "#ff5a36", scale: 1.1 });
+        } else if (item === "shield") {
+          bot.invincibleTimer = 3.2;
+          events.push({ type: "ringWave", x: bot.x, z: bot.z, color: "#ffd166", maxRadius: 3.4 });
+          events.push({ type: "soundEvent", cue: "overdrive" });
+          events.push({ type: "floatingText", x: bot.x, y: 2.2, z: bot.z, text: "SHIELD!", color: "#ffd166", scale: 1.2 });
+        } else if (item === "spike") {
+          bot.spikeRingTimer = 4.2;
+          events.push({ type: "ringWave", x: bot.x, z: bot.z, color: "#c77dff", maxRadius: 3.6 });
+          events.push({ type: "soundEvent", cue: "saw" });
+          events.push({ type: "floatingText", x: bot.x, y: 2.2, z: bot.z, text: "SPIKE RING!", color: "#c77dff", scale: 1.2 });
+        }
+      }
+
+      // Yantra Overdrive (R) — requires 100% Charge
+      if (input.overdrive && bot.charge >= 100) {
+        bot.charge = 0;
+        bot.overdriveTimer = 4.2;
+        events.push({ type: "freezeFrame", ms: 45 });
+        events.push({ type: "cameraZoom", amount: 1.9, ms: 300 });
+        events.push({ type: "ringWave", x: bot.x, z: bot.z, color: "#ffb830", maxRadius: 5.2 });
+        events.push({ type: "floatingText", x: bot.x, y: 2.5, z: bot.z, text: "OVERDRIVE!", color: "#ffb830", scale: 1.4 });
+        events.push({ type: "soundEvent", cue: "overdrive" });
+        for (const other of state.bots) {
+          if (!other.alive || other.id === bot.id) continue;
+          const dx = other.x - bot.x;
+          const dz = other.z - bot.z;
+          const d = Math.hypot(dx, dz);
+          if (d < 5.2 + other.radius) {
+            const nx = dx / Math.max(0.05, d);
+            const nz = dz / Math.max(0.05, d);
+            applyDamage(other, bot, 20, nx * 17, nz * 17, true, events, cfg);
+          }
+        }
+      }
+
+      // Primary Attack (Upper + Front weapon)
+      if (input.attack && bot.attackCd <= 0) {
+        const upper = UPPER_PARTS[bot.loadout.upper];
+        const cw = bot.loadout.upper === "byow_custom" ? bot.loadout.customWeapon : undefined;
+        bot.attackCd = (cw ? cw.cooldown : upper.cooldown) * (bot.overdriveTimer > 0 ? 0.72 : 1);
+        bot.attackAnimTimer = 0.28;
+
+        const dirX = Math.cos(bot.angle);
+        const dirZ = Math.sin(bot.angle);
+
+        // Bonus ranged FRONT-SLOT firing (blocked solidly by pillars, crates & walls!)
+        const fId = bot.loadout.front;
+        if (fId === "twin_blasters") {
+          for (const zOff of [-0.42, 0.42]) {
+            const rx = -dirZ * zOff;
+            const rz = dirX * zOff;
+            state.projectiles.push({
+              id: `proj_${nextProjId++}`,
+              ownerId: bot.id,
+              x: bot.x + dirX * (bot.radius + 0.5) + rx,
+              y: 0.65,
+              z: bot.z + dirZ * (bot.radius + 0.5) + rz,
+              vx: dirX * 22,
+              vz: dirZ * 22,
+              life: 0.85,
+              damage: 7 * bot.stats.damage,
+              knockback: 4.5,
+              color: "#38d9f5",
+            });
+          }
+        } else if (fId === "harpoon_spear") {
+          state.projectiles.push({
+            id: `proj_${nextProjId++}`,
+            ownerId: bot.id,
+            x: bot.x + dirX * (bot.radius + 0.65),
+            y: 0.7,
+            z: bot.z + dirZ * (bot.radius + 0.65),
+            vx: dirX * 28,
+            vz: dirZ * 28,
+            life: 1.25,
+            damage: 14 * bot.stats.damage,
+            knockback: 12 * bot.stats.knockback,
+            color: "#ffd166",
+          });
+        } else if (fId === "flame_plow") {
+          state.projectiles.push({
+            id: `proj_${nextProjId++}`,
+            ownerId: bot.id,
+            x: bot.x + dirX * (bot.radius + 0.55),
+            y: 0.65,
+            z: bot.z + dirZ * (bot.radius + 0.55),
+            vx: dirX * 15,
+            vz: dirZ * 15,
+            life: 0.68,
+            damage: 10 * bot.stats.damage,
+            knockback: 7,
+            color: "#ff7a18",
+          });
+        } else if (fId === "shock_cannon") {
+          state.projectiles.push({
+            id: `proj_${nextProjId++}`,
+            ownerId: bot.id,
+            x: bot.x + dirX * (bot.radius + 0.6),
+            y: 0.72,
+            z: bot.z + dirZ * (bot.radius + 0.6),
+            vx: dirX * 19,
+            vz: dirZ * 19,
+            life: 1.0,
+            damage: 12 * bot.stats.damage,
+            knockback: 10.5 * bot.stats.knockback,
+            color: "#c77dff",
+          });
+        }
+
+        if (
+          bot.loadout.upper === "agni_rocket" ||
+          bot.loadout.upper === "vajra_mortar" ||
+          bot.loadout.upper === "railgun_lance" ||
+          bot.loadout.upper === "plasma_repeater" ||
+          bot.loadout.upper === "acid_lobber" ||
+          bot.loadout.upper === "shrapnel_shotgun"
+        ) {
+          const uId = bot.loadout.upper;
+          const mult = bot.overdriveTimer > 0 ? 1.35 : 1;
+          if (uId === "shrapnel_shotgun") {
+            // 3-pellet spread cone blast!
+            for (const spread of [-0.22, 0, 0.22]) {
+              const a = bot.angle + spread;
+              state.projectiles.push({
+                id: `proj_${nextProjId++}`,
+                ownerId: bot.id,
+                x: bot.x + Math.cos(a) * (bot.radius + 0.55),
+                y: 0.9,
+                z: bot.z + Math.sin(a) * (bot.radius + 0.55),
+                vx: Math.cos(a) * 20,
+                vz: Math.sin(a) * 20,
+                life: 0.85,
+                damage: 10 * bot.stats.damage * mult,
+                knockback: 7.5 * bot.stats.knockback,
+                color: "#ffb24d",
+              });
+            }
+          } else {
+            const pSpeed =
+              uId === "railgun_lance" ? 34 : uId === "plasma_repeater" ? 23 : uId === "acid_lobber" ? 14.5 : uId === "vajra_mortar" ? 16 : 19;
+            const pLife =
+              uId === "railgun_lance" ? 1.3 : uId === "plasma_repeater" ? 1.1 : uId === "acid_lobber" ? 1.65 : uId === "vajra_mortar" ? 1.7 : 1.4;
+            const pDmg =
+              uId === "railgun_lance" ? 24 : uId === "plasma_repeater" ? 9 : uId === "acid_lobber" ? 19 : uId === "vajra_mortar" ? 22 : 16;
+            const pKb =
+              uId === "railgun_lance" ? 14.5 : uId === "plasma_repeater" ? 5.2 : uId === "acid_lobber" ? 11 : uId === "vajra_mortar" ? 16.5 : 11.5;
+            const pCol =
+              uId === "railgun_lance" ? "#38d9f5" : uId === "plasma_repeater" ? "#c77dff" : uId === "acid_lobber" ? "#4ade80" : uId === "vajra_mortar" ? "#ffd166" : "#ff6b35";
+            state.projectiles.push({
+              id: `proj_${nextProjId++}`,
+              ownerId: bot.id,
+              x: bot.x + dirX * (bot.radius + 0.55),
+              y: 0.9,
+              z: bot.z + dirZ * (bot.radius + 0.55),
+              vx: dirX * pSpeed,
+              vz: dirZ * pSpeed,
+              life: pLife,
+              damage: pDmg * bot.stats.damage * mult,
+              knockback: pKb * bot.stats.knockback,
+              color: pCol,
+            });
+          }
+          events.push({ type: "soundEvent", cue: "rocket" });
+          bot.vx -= dirX * 2.2;
+          bot.vz -= dirZ * 2.2;
+        } else {
+          const isHammer = bot.loadout.upper === "hathoda_hammer";
+          const isFlail = bot.loadout.upper === "plasma_flail";
+          const isSpinner = bot.loadout.upper === "aari_saw" || bot.loadout.upper === "chakri_bar";
+          const isByow = bot.loadout.upper === "byow_custom";
+          const heavy = Math.max(0, Math.min(1, input.heavyCharge ?? 0));
+          const isPowerStrike = heavy >= 0.45;
+          // Real BattleBots KE = 1/2 I w^2 scaling: faster speed/RPM = harder spinner hits!
+          const curSpd = Math.hypot(bot.vx, bot.vz);
+          const rpmBonus = isSpinner ? 1 + Math.min(0.35, curSpd * 0.028) : 1;
+          const reach = (cw ? cw.reach : isHammer ? 4.25 : isFlail ? 4.3 : 3.85) + heavy * 0.65;
+          const coneDot = isFlail ? -1.0 : -0.22; // Forgiving forward cleave so close visual hits ALWAYS connect!
+          const baseDmg = (isByow ? 18 : isHammer ? 19 : isFlail ? 16 : 14) * rpmBonus * (1 + heavy * 0.42);
+          const baseKb = (isByow ? 13.5 : isHammer ? 16.0 : isFlail ? 13.0 : 10.5) * rpmBonus * (1 + heavy * 0.52);
+
+          bot.vx += dirX * (isHammer ? 4.2 : isByow ? 6.2 : 5.8) * (1 + heavy * 0.4);
+          bot.vz += dirZ * (isHammer ? 4.2 : isByow ? 6.2 : 5.8) * (1 + heavy * 0.4);
+          events.push({ type: "soundEvent", cue: isHammer || isPowerStrike ? "hammer" : "saw" });
+
+          if (isPowerStrike && bot.isPlayer) {
+            events.push({
+              type: "floatingText",
+              x: bot.x,
+              y: bot.y + 2.1,
+              z: bot.z,
+              text: "POWER STRIKE!",
+              color: "#ffb830",
+              scale: 1.15,
+            });
+          }
+
+          events.push({
+            type: "ringWave",
+            x: bot.x + dirX * (reach * 0.42),
+            z: bot.z + dirZ * (reach * 0.42),
+            color: isByow && cw ? cw.color : isPowerStrike ? "#ffb830" : isHammer ? "#ff6b35" : "#72efdd",
+            maxRadius: reach * 0.72,
+          });
+
+          for (const other of state.bots) {
+            if (!other.alive || other.id === bot.id) continue;
+            const dx = other.x - bot.x;
+            const dz = other.z - bot.z;
+            const d = Math.hypot(dx, dz);
+            if (d <= reach + other.radius) {
+              const nx = dx / Math.max(0.05, d);
+              const nz = dz / Math.max(0.05, d);
+              if (nx * dirX + nz * dirZ >= coneDot) {
+                const mult = (bot.overdriveTimer > 0 ? 1.35 : 1) * (bot.clutchActive ? 1.15 : 1);
+                applyDamage(
+                  other,
+                  bot,
+                  baseDmg * bot.stats.damage * mult,
+                  nx * baseKb * bot.stats.knockback,
+                  nz * baseKb * bot.stats.knockback,
+                  isHammer || isByow || isPowerStrike || bot.overdriveTimer > 0,
+                  events,
+                  cfg
+                );
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Gentle Beyblade concave bowl pull toward center
+    const r = Math.hypot(bot.x, bot.z);
+    if (r > 0.35 && r < cfg.arenaRadius) {
+      bot.vx -= (bot.x / r) * cfg.bowlGravity * dt;
+      bot.vz -= (bot.z / r) * cfg.bowlGravity * dt;
+    }
+
+    // === REAL ARCADE RC BOT TRACTION (eliminates ice-skating!) ===
+    // Decompose velocity into forward & lateral along bot facing angle,
+    // applying strong lateral tire grip so drifting & turning feel snappy!
+    const fwdX = Math.cos(bot.angle);
+    const fwdZ = Math.sin(bot.angle);
+    const rightX = -fwdZ;
+    const rightZ = fwdX;
+    const fwdSpeed = bot.vx * fwdX + bot.vz * fwdZ;
+    const latSpeed = bot.vx * rightX + bot.vz * rightZ;
+    const fwdDamp = Math.exp(-(bot.y > 0.25 ? 0.8 : 2.35 * terrainFric) * dt);
+    const latGrip = Math.exp(-(bot.y > 0.25 ? 0.6 : 8.8 * terrainFric) * dt);
+    bot.vx = fwdX * fwdSpeed * fwdDamp + rightX * latSpeed * latGrip;
+    bot.vz = fwdZ * fwdSpeed * fwdDamp + rightZ * latSpeed * latGrip;
+
+    const spd = Math.hypot(bot.vx, bot.vz);
+    const maxSpd = bot.stats.speed * speedMult * 1.95;
+    if (spd > 21) {
+      // Hard velocity safety cap prevents wall/pillar/grappler stacking from flinging bots uncontrollably
+      bot.vx = (bot.vx / spd) * 21;
+      bot.vz = (bot.vz / spd) * 21;
+    } else if (spd > maxSpd && bot.stunTimer <= 0 && bot.y <= 0.15) {
+      bot.vx = (bot.vx / spd) * maxSpd;
+      bot.vz = (bot.vz / spd) * maxSpd;
+    }
+
+    bot.x += bot.vx * dt;
+    bot.z += bot.vz * dt;
+
+    // === ENCLOSED STADIUM WALL BOUNCE (NO RING-OUT — play till destroyed!) ===
+    const newR = Math.hypot(bot.x, bot.z);
+    const maxWallR = cfg.arenaRadius - bot.radius;
+    if (newR > maxWallR && newR > 0.001) {
+      const nx = bot.x / newR;
+      const nz = bot.z / newR;
+      bot.x = nx * maxWallR;
+      bot.z = nz * maxWallR;
+      const vn = bot.vx * nx + bot.vz * nz;
+      if (vn > 0) {
+        const wallSpeed = vn;
+        bot.vx -= nx * vn * 1.72;
+        bot.vz -= nz * vn * 1.72;
+        events.push({ type: "sparks", x: bot.x + nx * bot.radius, y: 0.65, z: bot.z + nz * bot.radius, color: "#00e5ff", count: 8, speed: 5.5 });
+        if (wallSpeed > 10.5) {
+          const attacker = bot.lastHitBy ? state.bots.find((b) => b.id === bot.lastHitBy) ?? null : null;
+          applyDamage(bot, attacker, 7, -nx * 4, -nz * 4, false, events, cfg);
+          events.push({ type: "floatingText", x: bot.x, y: 2.1, z: bot.z, text: "WALL SLAM!", color: "#00e5ff", scale: 1.05 });
+        } else {
+          events.push({ type: "soundEvent", cue: "hit_light" });
+        }
+      }
+    }
+
+    // Vertical gravity & ground bounce physics for flips/launches!
+    if (bot.y > 0 || bot.vy > 0) {
+      bot.vy -= 26 * dt;
+      bot.y += bot.vy * dt;
+      if (bot.y <= 0) {
+        const impactVy = Math.abs(bot.vy);
+        bot.y = 0;
+        if (impactVy > 9.8) {
+          // Only true high flipper tosses trigger fall-slam damage
+          const slamDmg = Math.min(12, Math.round((impactVy - 7.5) * 1.4));
+          const attacker = bot.lastHitBy ? state.bots.find((b) => b.id === bot.lastHitBy) ?? null : null;
+          applyDamage(bot, attacker, slamDmg, 0, 0, false, events, cfg);
+          events.push({ type: "floatingText", x: bot.x, y: 1.9, z: bot.z, text: `SLAM! -${slamDmg}`, color: "#ff9f1c", scale: 1.1 });
+        }
+        if (impactVy > 4.2) {
+          events.push({ type: "sparks", x: bot.x, y: 0.15, z: bot.z, color: "#ffd166", count: 7, speed: 4.5 });
+          events.push({ type: "soundEvent", cue: "hit_light" });
+          bot.vy = -bot.vy * 0.14;
+        } else {
+          bot.vy = 0;
+        }
+      }
+    }
+
+    // Respawn smashable scrap crates
+    for (const c of state.crates) {
+      if (!c.alive) {
+        c.respawnTimer -= dt;
+        if (c.respawnTimer <= 0) c.alive = true;
+      }
+    }
+
+    // Bumper pillar pinball collisions (+WALL SLAM bonus damage!)
+    for (const pillar of state.pillars) {
+      const dx = bot.x - pillar.x;
+      const dz = bot.z - pillar.z;
+      const d = Math.hypot(dx, dz);
+      const minD = bot.radius + pillar.radius;
+      if (d < minD && d > 0.001) {
+        const nx = dx / d;
+        const nz = dz / d;
+        bot.x = pillar.x + nx * minD;
+        bot.z = pillar.z + nz * minD;
+        const vn = bot.vx * nx + bot.vz * nz;
+        if (vn < 0) {
+          const slamSpeed = -vn;
+          bot.vx -= nx * vn * 1.95;
+          bot.vz -= nz * vn * 1.95;
+          events.push({ type: "ringWave", x: pillar.x, z: pillar.z, color: "#ffb830", maxRadius: 2.2 });
+          events.push({ type: "sparks", x: pillar.x + nx * pillar.radius, y: 0.7, z: pillar.z + nz * pillar.radius, color: "#ffb830", count: 9, speed: 6 });
+          if (slamSpeed > 9.5) {
+            const attacker = bot.lastHitBy ? state.bots.find((b) => b.id === bot.lastHitBy) ?? null : null;
+            applyDamage(bot, attacker, 8, nx * 4, nz * 4, false, events, cfg);
+            events.push({ type: "floatingText", x: bot.x, y: 2.0, z: bot.z, text: "WALL SLAM!", color: "#ffb830", scale: 1.05 });
+          } else {
+            events.push({ type: "soundEvent", cue: "hit_light" });
+          }
+        }
+      }
+    }
+
+    // Smashable scrap crate & Mystery ? box pickups!
+    for (const c of state.crates) {
+      if (!c.alive) continue;
+      if (Math.hypot(bot.x - c.x, bot.z - c.z) < bot.radius + c.radius) {
+        c.alive = false;
+        c.respawnTimer = 11;
+        const fxCol = c.reward === "mystery" ? "#c77dff" : c.reward === "charge" ? "#ffb830" : "#2ecc71";
+        events.push({ type: "burstDebris", botId: c.id, x: c.x, y: 0.5, z: c.z, color: fxCol });
+        events.push({ type: "soundEvent", cue: "pad_pickup" });
+        if (c.reward === "mystery") {
+          const items: MysteryItemType[] = ["rocket", "mine", "shield", "spike"];
+          const picked = items[Math.floor(Math.random() * items.length)];
+          bot.heldItem = picked;
+          events.push({ type: "floatingText", x: c.x, y: 1.8, z: c.z, text: `${picked.toUpperCase()}!`, color: "#c77dff", scale: 1.15 });
+        } else if (c.reward === "charge") {
+          bot.charge = Math.min(100, bot.charge + 22);
+          events.push({ type: "floatingText", x: c.x, y: 1.6, z: c.z, text: "+22% RPM!", color: "#ffb830" });
+        } else {
+          bot.hp = Math.min(bot.maxHp, bot.hp + 18);
+          events.push({ type: "floatingText", x: c.x, y: 1.6, z: c.z, text: "+18 HP!", color: "#2ecc71" });
+        }
+      }
+    }
+
+    // Stadium Boost Strips (+65% speed burst!)
+    for (const strip of state.boostStrips) {
+      if (Math.hypot(bot.x - strip.x, bot.z - strip.z) < strip.radius) {
+        if (bot.overclockTimer < 0.85) {
+          const sx = Math.cos(strip.angle);
+          const sz = Math.sin(strip.angle);
+          bot.vx += sx * 12.5;
+          bot.vz += sz * 12.5;
+          bot.overclockTimer = 1.2;
+          events.push({ type: "sparks", x: bot.x, y: 0.3, z: bot.z, color: "#00e5ff", count: 8, speed: 6 });
+          events.push({ type: "soundEvent", cue: "dash" });
+          events.push({ type: "floatingText", x: bot.x, y: 1.8, z: bot.z, text: "BOOST!", color: "#00e5ff", scale: 0.95 });
+        }
+      }
+    }
+
+    // === NEW CREATIVE SIDE WEAPONS (Taser Coils, Grappler Hook, Flame Jets, Mini Buzzsaws!) ===
+    if (bot.loadout.side === "taser_coils") {
+      for (const other of state.bots) {
+        if (!other.alive || other.id === bot.id || other.flashTimer > 0) continue;
+        const dx = other.x - bot.x;
+        const dz = other.z - bot.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 3.55 && Math.random() < 0.08) {
+          other.stunTimer = Math.max(other.stunTimer, 0.25);
+          events.push({ type: "sparks", x: (bot.x + other.x) * 0.5, y: 0.9, z: (bot.z + other.z) * 0.5, color: "#38d9f5", count: 8, speed: 7 });
+          events.push({ type: "floatingText", x: other.x, y: 2.0, z: other.z, text: "ZAP!", color: "#38d9f5", scale: 0.95 });
+          applyDamage(other, bot, 4, (dx / Math.max(0.1, d)) * 4.5, (dz / Math.max(0.1, d)) * 4.5, false, events, cfg);
+          other.flashTimer = 0.55;
+        }
+      }
+    } else if (bot.loadout.side === "flame_jets") {
+      for (const other of state.bots) {
+        if (!other.alive || other.id === bot.id || other.flashTimer > 0) continue;
+        const dx = other.x - bot.x;
+        const dz = other.z - bot.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 3.35) {
+          events.push({ type: "sparks", x: other.x, y: 0.65, z: other.z, color: "#ff7a18", count: 6, speed: 5.5 });
+          applyDamage(other, bot, 5, (dx / Math.max(0.1, d)) * 3.8, (dz / Math.max(0.1, d)) * 3.8, false, events, cfg);
+          other.flashTimer = 0.42;
+        }
+      }
+    } else if (bot.loadout.side === "buzz_saws") {
+      for (const other of state.bots) {
+        if (!other.alive || other.id === bot.id || other.flashTimer > 0) continue;
+        const dx = other.x - bot.x;
+        const dz = other.z - bot.z;
+        const d = Math.hypot(dx, dz);
+        if (d < bot.radius + other.radius + 0.95) {
+          applyDamage(other, bot, 6, (dx / Math.max(0.1, d)) * 7.2, (dz / Math.max(0.1, d)) * 7.2, false, events, cfg);
+          other.flashTimer = 0.32;
+        }
+      }
+    } else if (bot.loadout.side === "grappler_hook" && input.attack && bot.attackCd > 0.2) {
+      for (const other of state.bots) {
+        if (!other.alive || other.id === bot.id) continue;
+        const dx = bot.x - other.x;
+        const dz = bot.z - other.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 3.0 && d < 8.4) {
+          other.vx += (dx / d) * 18.0 * dt * 6;
+          other.vz += (dz / d) * 18.0 * dt * 6;
+          if (Math.random() < 0.14) {
+            events.push({ type: "sparks", x: (bot.x + other.x) * 0.5, y: 0.85, z: (bot.z + other.z) * 0.5, color: "#ffd166", count: 4, speed: 4 });
+            events.push({ type: "floatingText", x: other.x, y: 2.0, z: other.z, text: "GRAPPLED!", color: "#ffd166", scale: 0.95 });
+          }
+        }
+      }
+    }
+
+    // Active continuous spinning-weapon contact hitbox (so spinning blades/orbs ALWAYS hit on visual touch!)
+    const isAutoSpinner =
+      bot.loadout.upper === "plasma_flail" ||
+      bot.loadout.upper === "aari_saw" ||
+      bot.loadout.upper === "chakri_bar";
+    if (isAutoSpinner) {
+      const spinReach = bot.loadout.upper === "plasma_flail" ? 1.55 : bot.loadout.upper === "chakri_bar" ? 1.45 : 1.15;
+      for (const other of state.bots) {
+        if (!other.alive || other.id === bot.id || other.flashTimer > 0) continue;
+        const dx = other.x - bot.x;
+        const dz = other.z - bot.z;
+        const d = Math.hypot(dx, dz);
+        if (d < bot.radius + other.radius + spinReach) {
+          const nx = dx / Math.max(0.05, d);
+          const nz = dz / Math.max(0.05, d);
+          const baseSpin = bot.loadout.upper === "plasma_flail" ? 7 : 6;
+          applyDamage(other, bot, baseSpin * bot.stats.damage, nx * 8.5, nz * 8.5, false, events, cfg);
+          other.flashTimer = 0.28; // crisp shred cadence (3.5 hits/sec)
+        }
+      }
+    }
+
+    // Active Spike Ring close-contact shred!
+    if (bot.spikeRingTimer > 0) {
+      for (const other of state.bots) {
+        if (!other.alive || other.id === bot.id) continue;
+        const dx = other.x - bot.x;
+        const dz = other.z - bot.z;
+        const d = Math.hypot(dx, dz);
+        if (d < bot.radius + other.radius + 1.05 && other.flashTimer <= 0) {
+          const nx = dx / Math.max(0.05, d);
+          const nz = dz / Math.max(0.05, d);
+          applyDamage(other, bot, 12, nx * 10, nz * 10, false, events, cfg);
+        }
+      }
+    }
+
+    // Power Pad pickup
+    for (const pad of state.pads) {
+      if (pad.cooldown > 0) continue;
+      if (Math.hypot(bot.x - pad.x, bot.z - pad.z) < pad.radius + bot.radius * 0.6) {
+        pad.cooldown = 6.5;
+        events.push({ type: "soundEvent", cue: "pad_pickup" });
+        if (pad.type === "overcharge") {
+          bot.charge = Math.min(100, bot.charge + 35);
+          events.push({ type: "floatingText", x: bot.x, y: 2.0, z: bot.z, text: "+35% CHARGE", color: "#ffb830" });
+        } else if (pad.type === "repair") {
+          bot.hp = Math.min(bot.maxHp, bot.hp + 26);
+          if (bot.hp > bot.maxHp * cfg.clutchHpThreshold) bot.clutchActive = false;
+          events.push({ type: "floatingText", x: bot.x, y: 2.0, z: bot.z, text: "+26 HP", color: "#2ecc71" });
+        } else {
+          // Magnet trap pulls nearby enemies inward
+          events.push({ type: "ringWave", x: pad.x, z: pad.z, color: "#9b5de5", maxRadius: 5.5 });
+          events.push({ type: "floatingText", x: bot.x, y: 2.0, z: bot.z, text: "MAGNET!", color: "#c77dff" });
+          for (const other of state.bots) {
+            if (!other.alive || other.id === bot.id) continue;
+            const dx = pad.x - other.x;
+            const dz = pad.z - other.z;
+            const d = Math.hypot(dx, dz) || 1;
+            other.vx += (dx / d) * 10;
+            other.vz += (dz / d) * 10;
+          }
+        }
+      }
+    }
+
+    // (Ring-out handled inside vertical gravity block above)
+  }
+
+  // Bot-to-bot elastic physics collisions
+  for (let i = 0; i < state.bots.length; i++) {
+    const a = state.bots[i];
+    if (!a.alive) continue;
+    for (let j = i + 1; j < state.bots.length; j++) {
+      const b = state.bots[j];
+      if (!b.alive) continue;
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const d = Math.hypot(dx, dz);
+      const minD = a.radius + b.radius;
+      if (d < minD && d > 0.0001) {
+        const nx = dx / d;
+        const nz = dz / d;
+        const overlap = minD - d;
+        const totalMass = a.stats.mass + b.stats.mass;
+        a.x -= nx * overlap * (b.stats.mass / totalMass);
+        a.z -= nz * overlap * (b.stats.mass / totalMass);
+        b.x += nx * overlap * (a.stats.mass / totalMass);
+        b.z += nz * overlap * (a.stats.mass / totalMass);
+
+        const relVx = b.vx - a.vx;
+        const relVz = b.vz - a.vz;
+        const relAlongNormal = relVx * nx + relVz * nz;
+        if (relAlongNormal < 0) {
+          const restitution = 0.84;
+          const jImp = (-(1 + restitution) * relAlongNormal) / (1 / a.stats.mass + 1 / b.stats.mass);
+          a.vx -= (jImp / a.stats.mass) * nx;
+          a.vz -= (jImp / a.stats.mass) * nz;
+          b.vx += (jImp / b.stats.mass) * nx;
+          b.vz += (jImp / b.stats.mass) * nz;
+
+          // Ramming + active FRONT-WEAPON contact damage (works on bumps & weapon rams!)
+          const impactSpeed = -relAlongNormal;
+          if (impactSpeed > 2.2) {
+            const aFwd = Math.cos(a.angle) * nx + Math.sin(a.angle) * nz;
+            const bFwd = Math.cos(b.angle) * -nx + Math.sin(b.angle) * -nz;
+            const frontDmgA = a.loadout.front === "chakki_drum" || a.loadout.front === "daant_crusher" || a.loadout.front === "spike_forks" || a.loadout.front === "tesla_ram" ? 7 : 4;
+            const frontDmgB = b.loadout.front === "chakki_drum" || b.loadout.front === "daant_crusher" || b.loadout.front === "spike_forks" || b.loadout.front === "tesla_ram" ? 7 : 4;
+            const speedBonus = Math.min(10, Math.max(0, (impactSpeed - 2.2) * 0.95));
+            if (aFwd > 0.35 && b.flashTimer <= 0) {
+              applyDamage(b, a, (frontDmgA + speedBonus) * a.stats.damage, nx * 6.5, nz * 6.5, impactSpeed > 10, events, cfg);
+            } else if (bFwd > 0.35 && a.flashTimer <= 0) {
+              applyDamage(a, b, (frontDmgB + speedBonus) * b.stats.damage, -nx * 6.5, -nz * 6.5, impactSpeed > 10, events, cfg);
+            } else if (impactSpeed > 6.5) {
+              const aSpeed = Math.hypot(a.vx, a.vz);
+              const bSpeed = Math.hypot(b.vx, b.vz);
+              if (aSpeed >= bSpeed) {
+                applyDamage(b, a, speedBonus * a.stats.knockback, nx * 5.2, nz * 5.2, impactSpeed > 12, events, cfg);
+              } else {
+                applyDamage(a, b, speedBonus * b.stats.knockback, -nx * 5.2, -nz * 5.2, impactSpeed > 12, events, cfg);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Update armed floor Mines
+  for (let i = state.mines.length - 1; i >= 0; i--) {
+    const m = state.mines[i];
+    m.life -= dt;
+    m.armTimer = Math.max(0, m.armTimer - dt);
+    let exploded = false;
+    if (m.armTimer <= 0) {
+      for (const bot of state.bots) {
+        if (!bot.alive || bot.id === m.ownerId) continue;
+        if (Math.hypot(bot.x - m.x, bot.z - m.z) < bot.radius + m.radius) {
+          const owner = state.bots.find((b) => b.id === m.ownerId) ?? null;
+          const dx = bot.x - m.x;
+          const dz = bot.z - m.z;
+          const d = Math.hypot(dx, dz) || 1;
+          events.push({ type: "ringWave", x: m.x, z: m.z, color: "#ff3b30", maxRadius: 4.0 });
+          events.push({ type: "sparks", x: m.x, y: 0.6, z: m.z, color: "#ff5a36", count: 18, speed: 9 });
+          events.push({ type: "soundEvent", cue: "crane_slam" });
+          applyDamage(bot, owner, 26, (dx / d) * 16, (dz / d) * 16, true, events, cfg);
+          exploded = true;
+          break;
+        }
+      }
+    }
+    if (exploded || m.life <= 0) state.mines.splice(i, 1);
+  }
+
+  // Update projectiles — blocked by arena PILLARS, CRATES, WALLS, and BOTS (never pass through solid assets!)
+  for (let i = state.projectiles.length - 1; i >= 0; i--) {
+    const p = state.projectiles[i];
+    p.life -= dt;
+    p.x += p.vx * dt;
+    p.z += p.vz * dt;
+    let hit = false;
+
+    // 1. Solid Bumper Pillar collision!
+    for (const pl of state.pillars) {
+      if (Math.hypot(pl.x - p.x, pl.z - p.z) < pl.radius + 0.35) {
+        events.push({ type: "ringWave", x: p.x, z: p.z, color: p.color, maxRadius: 2.2 });
+        events.push({ type: "sparks", x: p.x, y: 0.75, z: p.z, color: p.color, count: 10, speed: 6 });
+        events.push({ type: "soundEvent", cue: "hit_light" });
+        hit = true;
+        break;
+      }
+    }
+
+    // 2. Solid Scrap / Mystery Crate collision (smashes crate open!)
+    if (!hit) {
+      for (const c of state.crates) {
+        if (!c.alive) continue;
+        if (Math.hypot(c.x - p.x, c.z - p.z) < c.radius + 0.4) {
+          c.alive = false;
+          c.respawnTimer = 11;
+          events.push({ type: "burstDebris", botId: c.id, x: c.x, y: 0.5, z: c.z, color: p.color });
+          events.push({ type: "soundEvent", cue: "hit_light" });
+          hit = true;
+          break;
+        }
+      }
+    }
+
+    // 3. Solid Enclosed Stadium Glass Wall collision!
+    if (!hit && Math.hypot(p.x, p.z) >= cfg.arenaRadius - 0.2) {
+      events.push({ type: "sparks", x: p.x, y: 0.75, z: p.z, color: p.color, count: 8, speed: 5.5 });
+      hit = true;
+    }
+
+    // 4. Bot collision + explosive splash shockwave
+    if (!hit) {
+      for (const bot of state.bots) {
+        if (!bot.alive || bot.id === p.ownerId) continue;
+        if (Math.hypot(bot.x - p.x, bot.z - p.z) < bot.radius + 0.45) {
+          const owner = state.bots.find((b) => b.id === p.ownerId) ?? null;
+          const speed = Math.hypot(p.vx, p.vz) || 1;
+          applyDamage(
+            bot,
+            owner,
+            p.damage,
+            (p.vx / speed) * p.knockback,
+            (p.vz / speed) * p.knockback,
+            p.damage >= 15,
+            events,
+            cfg
+          );
+          const splashR = p.color === "#4ade80" ? 4.8 : 3.6;
+          events.push({ type: "ringWave", x: p.x, z: p.z, color: p.color, maxRadius: splashR });
+          events.push({ type: "sparks", x: p.x, y: 0.7, z: p.z, color: p.color, count: 14, speed: 9 });
+          if (p.color !== "#c77dff") {
+            for (const other of state.bots) {
+              if (!other.alive || other.id === p.ownerId || other.id === bot.id) continue;
+              const sdx = other.x - p.x;
+              const sdz = other.z - p.z;
+              const sd = Math.hypot(sdx, sdz);
+              if (sd < splashR + other.radius) {
+                applyDamage(other, owner, p.damage * 0.52, (sdx / Math.max(0.1, sd)) * p.knockback * 0.7, (sdz / Math.max(0.1, sd)) * p.knockback * 0.7, false, events, cfg);
+              }
+            }
+          }
+          hit = true;
+          break;
+        }
+      }
+    }
+
+    if (hit || p.life <= 0) {
+      state.projectiles.splice(i, 1);
+    }
+  }
+
+  // Training mode: auto-respawn dummy & player so practice never ends!
+  if (state.mode === "training") {
+    for (const b of state.bots) {
+      if (!b.alive) {
+        b.alive = true;
+        b.hp = b.maxHp;
+        b.charge = b.isPlayer ? 100 : 0;
+        b.x = b.isPlayer ? -3.8 : 3.2;
+        b.z = 0;
+        b.y = 0;
+        b.vx = 0;
+        b.vy = 0;
+        b.vz = 0;
+        b.clutchActive = false;
+        b.deployTimer = 0.4;
+      }
+    }
+    return;
+  }
+
+  // Win / timeout check
+  const alive = state.bots.filter((b) => b.alive);
+  if (alive.length <= 1 || state.timeRemaining <= 0) {
+    rankBots(state);
+    const winner = state.bots.find((b) => b.rank === 1) ?? null;
+    state.winnerId = winner?.id ?? null;
+    state.phase = "gameover";
+    events.push({ type: "slowMo", scale: 0.28, ms: 650 });
+    events.push({ type: "cameraZoom", amount: 3.1, ms: 650 });
+    events.push({
+      type: "soundEvent",
+      cue: winner?.isPlayer ? "victory" : "defeat",
+    });
+  }
+}
+

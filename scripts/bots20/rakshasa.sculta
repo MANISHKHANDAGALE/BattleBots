@@ -1,0 +1,21 @@
+# Quantum-inspired sleek piercing dragon-jaw hydraulic crusher!
+hull = extrude2d([(-0.98,0.16),(0.86,0.16),(0.72,0.54),(-0.78,0.58)], -0.64, 0.64, plane="xz") | mat("p", color=(0.08,0.42,0.82), metallic=0.68, roughness=0.26)
+jaw = extrude2d([(-0.42,0.62),(0.92,0.72),(1.18,0.36),(0.82,0.50),(-0.28,0.46)], -0.26, 0.26, plane="xz") | mat("c", color=(0.86,0.90,0.94), metallic=0.90, roughness=0.18)
+fang = cone(0.14, 0.01, 0.48, segs=10) | rot(180,0,0) | move(0.98,0,0.46) | mat("r", color=(0.98,0.78,0.18), metallic=0.72, roughness=0.24)
+
+visor = box(0.16, 0.56, 0.14, at=(0.71, 0, 0.44)) | mat("visor", color=(0.04,0.04,0.05), metallic=0.2, roughness=0.6)
+eye_l = box(0.10, 0.16, 0.07, at=(0.76, 0.20, 0.44), rot=(-16, 12, -8)) | mat("eye", color=(0.3,0.9,1.0), emissive=(0.3,0.9,1.0), roughness=0.15)
+eye_r = eye_l | mirror("y")
+
+
+tire_fl = cyl(0.28, 0.24, segs=18, axis="y") | move(0.42, 0.78, 0.28) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_fl = cyl(0.162, 0.260, segs=14, axis="y") | move(0.42, 0.78, 0.28) | mat("rim", color=(0.98,0.78,0.18), metallic=0.72, roughness=0.30)
+
+tire_fr = cyl(0.28, 0.24, segs=18, axis="y") | move(0.42, -0.78, 0.28) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_fr = cyl(0.162, 0.260, segs=14, axis="y") | move(0.42, -0.78, 0.28) | mat("rim", color=(0.98,0.78,0.18), metallic=0.72, roughness=0.30)
+
+tire_rl = cyl(0.28, 0.24, segs=18, axis="y") | move(-0.6, 0.78, 0.28) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_rl = cyl(0.162, 0.260, segs=14, axis="y") | move(-0.6, 0.78, 0.28) | mat("rim", color=(0.98,0.78,0.18), metallic=0.72, roughness=0.30)
+
+tire_rr = cyl(0.28, 0.24, segs=18, axis="y") | move(-0.6, -0.78, 0.28) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_rr = cyl(0.162, 0.260, segs=14, axis="y") | move(-0.6, -0.78, 0.28) | mat("rim", color=(0.98,0.78,0.18), metallic=0.72, roughness=0.30)

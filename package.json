@@ -1,0 +1,17 @@
+{
+  "name": "jugaad-wars",
+  "private": true,
+  "version": "0.1.0",
+  "description": "JUGAAD WARS: Bot Fight Arena — browser multiplayer robot combat MVP (CrazyGames & online challenge ready)",
+  "workspaces": [
+    "packages/shared",
+    "packages/client",
+    "packages/server"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@jugaad-wars/client",
+    "dev:server": "npm run dev --workspace=@jugaad-wars/server",
+    "build": "npm run build --workspace=@jugaad-wars/client && npm run build --workspace=@jugaad-wars/server",
+    "typecheck": "tsc -p packages/shared/tsconfig.json --noEmit && tsc -p packages/client/tsconfig.json --noEmit && tsc -p packages/server/tsconfig.json --noEmit"
+  }
+}

@@ -1,0 +1,1315 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { Reflector } from "three/examples/jsm/objects/Reflector.js";
+import {
+  DEFAULT_REMOTE_CONFIG,
+  type ArenaId,
+  type BoostStripState,
+  type BumperPillar,
+  type CraneHazardState,
+  type MineState,
+  type PowerPadState,
+  type ScrapCrate,
+} from "@jugaad-wars/shared";
+
+const KENNEY_LOADER = new GLTFLoader();
+const KENNEY_CACHE = new Map<string, Promise<THREE.Group | null>>();
+
+function spawnKenneyGlb(
+  relPath: string,
+  parent: THREE.Group,
+  x: number,
+  y: number,
+  z: number,
+  scale: number,
+  rotY = 0
+): void {
+  let p = KENNEY_CACHE.get(relPath);
+  if (!p) {
+    p = new Promise((resolve) => {
+      KENNEY_LOADER.load(
+        `./assets/kenney/${relPath}`,
+        (gltf) => resolve(gltf.scene),
+        undefined,
+        () => resolve(null)
+      );
+    });
+    KENNEY_CACHE.set(relPath, p);
+  }
+  p.then((scene) => {
+    if (!scene) return;
+    const clone = scene.clone(true);
+    clone.position.set(x, y, z);
+    clone.scale.setScalar(scale);
+    clone.rotation.y = rotY;
+    parent.add(clone);
+  });
+}
+
+interface ArenaTheme {
+  label: string;
+  floorInner: string;
+  floorMid: string;
+  floorOuter: string;
+  lineColor: string;
+  ringColor: string;
+  hazardColor: string;
+  bannerBg: string;
+  bannerStripe: string;
+  skyTop: string;
+  skyMid: string;
+  skyHorizon: string;
+  skyBottom: string;
+}
+
+const ARENA_THEMES: Record<ArenaId, ArenaTheme> = {
+  mumbai_dockyard: {
+    label: "MUMBAI STADIUM",
+    floorInner: "#3b465b",
+    floorMid: "#293244",
+    floorOuter: "#1a2230",
+    lineColor: "rgba(0, 209, 255, 0.45)",
+    ringColor: "rgba(255, 184, 48, 0.52)",
+    hazardColor: "#ffb830",
+    bannerBg: "#101828",
+    bannerStripe: "#00d1ff",
+    skyTop: "#090f20",
+    skyMid: "#1c2c4e",
+    skyHorizon: "#7e3f45",
+    skyBottom: "#0b1525",
+  },
+  thar_scraplands: {
+    label: "THAR COLOSSEUM",
+    floorInner: "#b87a46",
+    floorMid: "#87522e",
+    floorOuter: "#4a2c1c",
+    lineColor: "rgba(255, 221, 87, 0.5)",
+    ringColor: "rgba(255, 184, 48, 0.55)",
+    hazardColor: "#ff7b3a",
+    bannerBg: "#2d1810",
+    bannerStripe: "#ff9f1c",
+    skyTop: "#1d1024",
+    skyMid: "#6f2e2e",
+    skyHorizon: "#d9772f",
+    skyBottom: "#3b2316",
+  },
+  jaipur_stepwell: {
+    label: "JAIPUR STEPWELL",
+    floorInner: "#c97a5a",
+    floorMid: "#944d38",
+    floorOuter: "#572820",
+    lineColor: "rgba(255, 214, 102, 0.55)",
+    ringColor: "rgba(255, 159, 28, 0.62)",
+    hazardColor: "#f6c453",
+    bannerBg: "#331618",
+    bannerStripe: "#f6c453",
+    skyTop: "#1b1026",
+    skyMid: "#6c2c42",
+    skyHorizon: "#e28852",
+    skyBottom: "#3c1e1a",
+  },
+  hyderabad_neon: {
+    label: "HYDERABAD NEON",
+    floorInner: "#1f1d36",
+    floorMid: "#131326",
+    floorOuter: "#080912",
+    lineColor: "rgba(199, 125, 255, 0.62)",
+    ringColor: "rgba(0, 229, 255, 0.6)",
+    hazardColor: "#c77dff",
+    bannerBg: "#0d091f",
+    bannerStripe: "#c77dff",
+    skyTop: "#05040d",
+    skyMid: "#1c1340",
+    skyHorizon: "#6d28d9",
+    skyBottom: "#080912",
+  },
+  ladakh_glacier: {
+    label: "LADAKH GLACIER",
+    floorInner: "#d4eef8",
+    floorMid: "#8bbad6",
+    floorOuter: "#3b6588",
+    lineColor: "rgba(255, 255, 255, 0.72)",
+    ringColor: "rgba(56, 217, 245, 0.72)",
+    hazardColor: "#38d9f5",
+    bannerBg: "#0e2236",
+    bannerStripe: "#8ee6ff",
+    skyTop: "#0b1a2e",
+    skyMid: "#23527c",
+    skyHorizon: "#b9e6fa",
+    skyBottom: "#1e3a54",
+  },
+  sundarbans_mud: {
+    label: "SUNDARBANS MUD",
+    floorInner: "#5b6e44",
+    floorMid: "#3e4e2e",
+    floorOuter: "#212b19",
+    lineColor: "rgba(163, 230, 53, 0.45)",
+    ringColor: "rgba(250, 204, 21, 0.45)",
+    hazardColor: "#a3e635",
+    bannerBg: "#132114",
+    bannerStripe: "#65a30d",
+    skyTop: "#071412",
+    skyMid: "#183b32",
+    skyHorizon: "#5e8f64",
+    skyBottom: "#132114",
+  },
+  varanasi_ghat: {
+    label: "VARANASI GHAT",
+    floorInner: "#b58454",
+    floorMid: "#7a5333",
+    floorOuter: "#3b2416",
+    lineColor: "rgba(255, 209, 102, 0.62)",
+    ringColor: "rgba(255, 138, 0, 0.62)",
+    hazardColor: "#ffb24d",
+    bannerBg: "#26140c",
+    bannerStripe: "#ffb24d",
+    skyTop: "#140c24",
+    skyMid: "#5b2434",
+    skyHorizon: "#ff9b42",
+    skyBottom: "#2a160c",
+  },
+};
+
+function makeCrateIconTexture(reward: "charge" | "hp" | "mystery"): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext("2d")!;
+  const isMys = reward === "mystery";
+  const isHp = reward === "hp";
+
+  // Dark metallic frame backing
+  ctx.fillStyle = isMys ? "#1b0d2e" : isHp ? "#0d261a" : "#2b1d08";
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Diagonal warning bevel border
+  ctx.strokeStyle = isMys ? "#d8a4ff" : isHp ? "#4ade80" : "#ffd166";
+  ctx.lineWidth = 18;
+  ctx.strokeRect(12, 12, 232, 232);
+
+  // Subtle glowing inner radial highlight
+  const g = ctx.createRadialGradient(128, 128, 10, 128, 128, 110);
+  g.addColorStop(0, isMys ? "rgba(199,125,255,0.55)" : isHp ? "rgba(74,222,128,0.45)" : "rgba(255,184,48,0.48)");
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Bold high-readability icon glyph
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  if (isMys) {
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 150px sans-serif";
+    ctx.fillText("?", 128, 138);
+  } else if (isHp) {
+    ctx.fillStyle = "#4ade80";
+    ctx.fillRect(102, 56, 52, 144);
+    ctx.fillRect(56, 102, 144, 52);
+  } else {
+    // Bold lightning bolt for RPM charge
+    ctx.fillStyle = "#ffd166";
+    ctx.beginPath();
+    ctx.moveTo(148, 44);
+    ctx.lineTo(74, 138);
+    ctx.lineTo(126, 138);
+    ctx.lineTo(106, 212);
+    ctx.lineTo(182, 114);
+    ctx.lineTo(130, 114);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const CRATE_TEX_CACHE: Record<string, THREE.CanvasTexture> = {};
+function getCrateTexture(reward: "charge" | "hp" | "mystery"): THREE.CanvasTexture {
+  if (!CRATE_TEX_CACHE[reward]) CRATE_TEX_CACHE[reward] = makeCrateIconTexture(reward);
+  return CRATE_TEX_CACHE[reward];
+}
+
+function makeArenaDeckTexture(arenaId: ArenaId): THREE.CanvasTexture {
+  const size = 1024;
+  const c = document.createElement("canvas");
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext("2d")!;
+  const half = size / 2;
+  const isThar = arenaId === "thar_scraplands";
+  const theme = ARENA_THEMES[arenaId] ?? ARENA_THEMES.mumbai_dockyard;
+
+  // High-contrast Rocket League style crisp stadium pitch surface
+  const grad = ctx.createRadialGradient(half, half, 40, half, half, half);
+  grad.addColorStop(0, theme.floorInner);
+  grad.addColorStop(0.56, theme.floorMid);
+  grad.addColorStop(1, theme.floorOuter);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle mowed/plated lane striping + steel grit speckles
+  ctx.fillStyle = isThar ? "rgba(255,224,178,0.035)" : "rgba(255,255,255,0.03)";
+  for (let i = 0; i < size; i += 64) {
+    if ((i / 64) % 2 === 0) ctx.fillRect(i, 0, 32, size);
+  }
+  for (let i = 0; i < 420; i++) {
+    const gx = (i * 313) % size;
+    const gy = (i * 571) % size;
+    ctx.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.06)";
+    ctx.fillRect(gx, gy, 3 + (i % 5), 2 + (i % 4));
+  }
+
+  // Grounded AO darkening near outer stadium wall
+  const aoGrad = ctx.createRadialGradient(half, half, size * 0.34, half, half, size * 0.5);
+  aoGrad.addColorStop(0, "rgba(0,0,0,0)");
+  aoGrad.addColorStop(1, "rgba(0,0,0,0.44)");
+  ctx.fillStyle = aoGrad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Steel seam grid
+  ctx.strokeStyle = isThar ? "rgba(255,224,178,0.10)" : "rgba(255,255,255,0.07)";
+  ctx.lineWidth = 2;
+  for (let i = 0; i <= size; i += 64) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, size);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(size, i);
+    ctx.stroke();
+  }
+
+  // Glowing center circle + Rocket League-inspired midfield line
+  ctx.strokeStyle = isThar ? "rgba(255, 221, 87, 0.5)" : "rgba(0, 209, 255, 0.45)";
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.moveTo(0, half);
+  ctx.lineTo(size, half);
+  ctx.stroke();
+
+  ctx.strokeStyle = isThar ? "rgba(255, 184, 48, 0.55)" : "rgba(255, 184, 48, 0.52)";
+  ctx.lineWidth = 11;
+  ctx.beginPath();
+  ctx.arc(half, half, size * 0.19, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = isThar ? "rgba(255, 120, 50, 0.38)" : "rgba(0, 209, 255, 0.32)";
+  ctx.lineWidth = 6;
+  ctx.setLineDash([26, 16]);
+  ctx.beginPath();
+  ctx.arc(half, half, size * 0.35, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Outer hazard ring
+  const rOuter = size * 0.458;
+  for (let i = 0; i < 48; i++) {
+    const a0 = (i / 48) * Math.PI * 2;
+    const a1 = ((i + 0.56) / 48) * Math.PI * 2;
+    ctx.strokeStyle = i % 2 === 0 ? (isThar ? "#ff7b3a" : "#ffb830") : "#161a22";
+    ctx.lineWidth = 34;
+    ctx.beginPath();
+    ctx.arc(half, half, rOuter, a0, a1);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = "rgba(255,220,160,0.28)";
+  ctx.font = "bold 46px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("JUGAAD", half, half - 22);
+  ctx.fillStyle = "rgba(255,255,255,0.24)";
+  ctx.font = "bold 22px sans-serif";
+  ctx.fillText(theme.label, half, half + 24);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+// Seeded 2D value-noise & fBM (procedural noise powering normal maps, roughness & sky detail!)
+function hash2D(x: number, y: number): number {
+  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+  return s - Math.floor(s);
+}
+function valueNoise2D(x: number, y: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const a = hash2D(ix, iy);
+  const b = hash2D(ix + 1, iy);
+  const c = hash2D(ix, iy + 1);
+  const d = hash2D(ix + 1, iy + 1);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+function fbm2D(x: number, y: number): number {
+  let v = 0;
+  let amp = 0.5;
+  let freq = 1;
+  for (let i = 0; i < 3; i++) {
+    v += valueNoise2D(x * freq, y * freq) * amp;
+    freq *= 2;
+    amp *= 0.5;
+  }
+  return v;
+}
+
+// Compute real RGB tangent-space Normal Map from procedural fBM heightfield via Sobel filter!
+function makeArenaNormalMap(arenaId: ArenaId): THREE.DataTexture {
+  const size = 256;
+  const heights = new Float32Array(size * size);
+  const scale = arenaId === "thar_scraplands" ? 10 : arenaId === "ladakh_glacier" ? 6 : 14;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let h = fbm2D((x / size) * scale, (y / size) * scale);
+      if (x % 32 === 0 || y % 32 === 0) h -= 0.25; // recessed panel seams
+      heights[y * size + x] = h;
+    }
+  }
+  const data = new Uint8Array(size * size * 4);
+  const strength = arenaId === "ladakh_glacier" ? 1.8 : 3.2;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const hL = heights[y * size + ((x - 1 + size) % size)];
+      const hR = heights[y * size + ((x + 1) % size)];
+      const hD = heights[((y - 1 + size) % size) * size + x];
+      const hU = heights[((y + 1) % size) * size + x];
+      let nx = (hL - hR) * strength;
+      let ny = (hD - hU) * strength;
+      let nz = 1.0;
+      const inv = 1 / Math.hypot(nx, ny, nz);
+      const idx = (y * size + x) * 4;
+      data[idx] = Math.round((nx * inv * 0.5 + 0.5) * 255);
+      data[idx + 1] = Math.round((ny * inv * 0.5 + 0.5) * 255);
+      data[idx + 2] = Math.round((nz * inv * 0.5 + 0.5) * 255);
+      data[idx + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeArenaRoughnessMap(arenaId: ArenaId): THREE.CanvasTexture {
+  const size = 512;
+  const c = document.createElement("canvas");
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext("2d")!;
+  const half = size / 2;
+  const isThar = arenaId === "thar_scraplands";
+
+  // Center combat pit is scuffed & slightly glossier (dark = shiny, light = matte)
+  const g = ctx.createRadialGradient(half, half, 20, half, half, half);
+  g.addColorStop(0, isThar ? "#9a9a9a" : "#626262");
+  g.addColorStop(0.55, isThar ? "#c2c2c2" : "#8e8e8e");
+  g.addColorStop(1, isThar ? "#e0e0e0" : "#b8b8b8");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+
+  ctx.strokeStyle = "#d8d8d8";
+  ctx.lineWidth = 2;
+  for (let i = 0; i <= size; i += 32) {
+    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, size); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(size, i); ctx.stroke();
+  }
+  ctx.strokeStyle = "rgba(40,40,40,0.24)";
+  ctx.lineWidth = 4;
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(half, half, 55 + (i * 19) % 120, a, a + 0.5);
+    ctx.stroke();
+  }
+  return new THREE.CanvasTexture(c);
+}
+
+function makeArenaBumpMap(arenaId: ArenaId): THREE.CanvasTexture {
+  const size = 512;
+  const c = document.createElement("canvas");
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext("2d")!;
+  const isThar = arenaId === "thar_scraplands";
+
+  ctx.fillStyle = "#808080";
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = "#383838";
+  ctx.lineWidth = 2;
+  for (let i = 0; i <= size; i += 32) {
+    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, size); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(size, i); ctx.stroke();
+  }
+  if (isThar) {
+    ctx.strokeStyle = "rgba(255,255,255,0.22)";
+    ctx.lineWidth = 2;
+    for (let y = 0; y < size; y += 14) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.bezierCurveTo(size * 0.3, y + 6, size * 0.7, y - 6, size, y);
+      ctx.stroke();
+    }
+  } else {
+    ctx.fillStyle = "#b8b8b8";
+    for (let y = 8; y < size; y += 16) {
+      for (let x = 8; x < size; x += 16) {
+        ctx.fillRect(x - 2, y - 1, 4, 2);
+      }
+    }
+  }
+  return new THREE.CanvasTexture(c);
+}
+
+function makeBannerTexture(arenaId: ArenaId): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 1024;
+  c.height = 128;
+  const ctx = c.getContext("2d")!;
+  const theme = ARENA_THEMES[arenaId] ?? ARENA_THEMES.mumbai_dockyard;
+  ctx.fillStyle = theme.bannerBg;
+  ctx.fillRect(0, 0, 1024, 128);
+  ctx.fillStyle = theme.bannerStripe;
+  ctx.fillRect(0, 0, 1024, 10);
+  ctx.fillRect(0, 118, 1024, 10);
+  ctx.font = "bold 48px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#ffb830";
+  ctx.fillText(
+    `★  JUGAAD LEAGUE  •  ${theme.label}  •  ROBOWARS  ★`,
+    512,
+    66
+  );
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.repeat.set(-3, 1); // Flip horizontally so LED text reads left-to-right from INSIDE the stadium!
+  tex.offset.x = 1;
+  return tex;
+}
+
+function makeSkyDome(arenaId: ArenaId): THREE.Mesh {
+  const c = document.createElement("canvas");
+  c.width = 4;
+  c.height = 256;
+  const ctx = c.getContext("2d")!;
+  const theme = ARENA_THEMES[arenaId] ?? ARENA_THEMES.mumbai_dockyard;
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0.0, theme.skyTop);
+  grad.addColorStop(0.42, theme.skyMid);
+  grad.addColorStop(0.68, theme.skyHorizon);
+  grad.addColorStop(0.84, theme.skyHorizon);
+  grad.addColorStop(1.0, theme.skyBottom);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 4, 256);
+  const tex = new THREE.CanvasTexture(c);
+  return new THREE.Mesh(
+    new THREE.SphereGeometry(95, 24, 16),
+    new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false })
+  );
+}
+
+export interface ArenaRig {
+  group: THREE.Group;
+  craneTelegraph: THREE.Mesh;
+  craneInner: THREE.Mesh;
+  craneArm: THREE.Group;
+  padMeshes: Map<string, THREE.Group>;
+  sync: (
+    pads: PowerPadState[],
+    crane: CraneHazardState,
+    time: number,
+    pillars?: BumperPillar[],
+    crates?: ScrapCrate[],
+    mines?: MineState[],
+    boostStrips?: BoostStripState[]
+  ) => void;
+  addSkidMark: (x: number, z: number, angle: number) => void;
+}
+
+/**
+ * Rocket-League-inspired 3D Indian Stadium Arena (`MUMBAI STADIUM` / `THAR COLOSSEUM`):
+ *   - Multi-tier grandstand bleachers wrapping the whole colosseum
+ *   - Animated glowing crowd instanced mesh (hundreds of spectators!)
+ *   - Scrolling LED ribbon scoreboard around the stadium rim
+ *   - 4 colossal floodlight masts with diagonal volumetric light cones
+ *   - Translucent polycarbonate corner blast shields (open ring-out gaps!)
+ *   - Distant Indian skyline / desert mesa silhouette + festival overhead light cables
+ */
+export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
+  const isThar = arenaId === "thar_scraplands";
+  const group = new THREE.Group();
+  const r = DEFAULT_REMOTE_CONFIG.arenaRadius;
+
+  group.add(makeSkyDome(arenaId));
+
+  // === MAIN PLAYABLE ARENA DECK (Procedural fBM Normal Map + Roughness + Bump + Soft Shadows!) ===
+  const deck = new THREE.Mesh(
+    new THREE.CylinderGeometry(r + 0.5, r + 1.4, 2.0, 64),
+    new THREE.MeshStandardMaterial({
+      map: makeArenaDeckTexture(arenaId),
+      normalMap: makeArenaNormalMap(arenaId),
+      normalScale: new THREE.Vector2(1.05, 1.05),
+      roughnessMap: makeArenaRoughnessMap(arenaId),
+      bumpMap: makeArenaBumpMap(arenaId),
+      bumpScale: isThar ? 0.085 : 0.06,
+      roughness: 1.0,
+      metalness: isThar ? 0.16 : arenaId === "ladakh_glacier" ? 0.55 : 0.42,
+      transparent: arenaId === "hyderabad_neon" || arenaId === "ladakh_glacier",
+      opacity: arenaId === "hyderabad_neon" || arenaId === "ladakh_glacier" ? 0.88 : 1.0,
+    })
+  );
+  deck.position.y = -1.0;
+  deck.receiveShadow = true;
+  group.add(deck);
+
+  // Subtle Planar Floor Reflection on sleek cyber slate & ice arenas (256x256 for high FPS!)
+  if (arenaId === "hyderabad_neon" || arenaId === "ladakh_glacier") {
+    const mirror = new Reflector(new THREE.CircleGeometry(r - 0.5, 48), {
+      clipBias: 0.005,
+      textureWidth: 256,
+      textureHeight: 256,
+      color: arenaId === "ladakh_glacier" ? 0x6ea8cc : 0x3b3366,
+    });
+    mirror.rotation.x = -Math.PI / 2;
+    mirror.position.y = -0.025;
+    group.add(mirror);
+  }
+
+  // Ambient drifting Dust / Snow / Ember motes (THREE.Points — 1 draw call!)
+  const dustCount = 260;
+  const dustPos = new Float32Array(dustCount * 3);
+  for (let i = 0; i < dustCount; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const rad = Math.random() * (r + 4);
+    dustPos[i * 3] = Math.cos(a) * rad;
+    dustPos[i * 3 + 1] = 0.8 + Math.random() * 14;
+    dustPos[i * 3 + 2] = Math.sin(a) * rad;
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute("position", new THREE.BufferAttribute(dustPos, 3));
+  const dustCol =
+    arenaId === "ladakh_glacier"
+      ? 0xe0f7ff
+      : arenaId === "varanasi_ghat"
+      ? 0xffd166
+      : arenaId === "hyderabad_neon"
+      ? 0xc77dff
+      : arenaId === "thar_scraplands"
+      ? 0xf4b961
+      : 0xffe8c2;
+  const dustPoints = new THREE.Points(
+    dustGeo,
+    new THREE.PointsMaterial({
+      color: dustCol,
+      size: arenaId === "ladakh_glacier" ? 0.34 : 0.24,
+      transparent: true,
+      opacity: 0.55,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  group.add(dustPoints);
+
+  // Subtle Rocket League-style sloped lower stadium moat floor below pit
+  const pit = new THREE.Mesh(
+    new THREE.CircleGeometry(90, 48),
+    new THREE.MeshStandardMaterial({ color: isThar ? 0x3b2416 : 0x0b1525, roughness: 0.9 })
+  );
+  pit.rotation.x = -Math.PI / 2;
+  pit.position.y = -4.2;
+  group.add(pit);
+
+  // Glowing rim hazard bollards
+  const bollardMat = new THREE.MeshStandardMaterial({ color: isThar ? 0xff7b3a : 0xffb830, roughness: 0.35, metalness: 0.45 });
+  const beaconMat = new THREE.MeshBasicMaterial({ color: isThar ? 0xffdd57 : 0x00e5ff });
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.58, 8), bollardMat);
+    bollard.position.set(Math.cos(a) * (r + 0.16), 0.18, Math.sin(a) * (r + 0.16));
+    group.add(bollard);
+    if (i % 2 === 0) {
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), beaconMat);
+      cap.position.set(Math.cos(a) * (r + 0.16), 0.54, Math.sin(a) * (r + 0.16));
+      group.add(cap);
+    }
+  }
+
+  // === ROCKET LEAGUE MULTI-TIER GRANDSTAND STADIUM ===
+  const standMat = new THREE.MeshStandardMaterial({
+    color: isThar ? 0x4b3124 : 0x1a2232,
+    roughness: 0.85,
+    metalness: 0.2,
+  });
+  for (let tier = 0; tier < 3; tier++) {
+    const innerR = r + 5.8 + tier * 3.8;
+    const height = 2.6 + tier * 2.8;
+    const tierWall = new THREE.Mesh(
+      new THREE.CylinderGeometry(innerR + 2.8, innerR, height, 40, 1, true),
+      standMat
+    );
+    tierWall.position.y = -3.6 + height / 2 + tier * 1.4;
+    tierWall.material.side = THREE.DoubleSide;
+    group.add(tierWall);
+  }
+
+  // Scrolling LED Ribbon Scoreboard circling the stadium!
+  const bannerTex = makeBannerTexture(arenaId);
+  const bannerMat = new THREE.MeshBasicMaterial({ map: bannerTex, side: THREE.DoubleSide });
+  const banner = new THREE.Mesh(new THREE.CylinderGeometry(r + 5.9, r + 5.9, 1.55, 48, 1, true), bannerMat);
+  banner.position.y = 2.1;
+  group.add(banner);
+
+  // === ANIMATED STADIUM CROWD (360 spectators, 1 draw call!) ===
+  const crowdCount = 360;
+  const crowdGeo = new THREE.BoxGeometry(0.45, 0.72, 0.45);
+  const crowdMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const crowd = new THREE.InstancedMesh(crowdGeo, crowdMat, crowdCount);
+  const dummy = new THREE.Object3D();
+  const palette = [0xffb830, 0xff5a36, 0x00d1ff, 0x1ed7a0, 0xffffff, 0xffdd57];
+  const crowdMeta: Array<{ a: number; rad: number; baseY: number; phase: number }> = [];
+
+  for (let i = 0; i < crowdCount; i++) {
+    const tier = i % 3;
+    const a = (i / crowdCount) * Math.PI * 2 + (tier * 0.13);
+    const rad = r + 7.2 + tier * 3.6 + (Math.random() - 0.5) * 1.1;
+    const baseY = 0.8 + tier * 2.55;
+    crowdMeta.push({ a, rad, baseY, phase: Math.random() * Math.PI * 2 });
+    dummy.position.set(Math.cos(a) * rad, baseY, Math.sin(a) * rad);
+    dummy.rotation.y = -a;
+    dummy.updateMatrix();
+    crowd.setMatrixAt(i, dummy.matrix);
+    crowd.setColorAt(i, new THREE.Color(palette[i % palette.length]));
+  }
+  crowd.instanceMatrix.needsUpdate = true;
+  if (crowd.instanceColor) crowd.instanceColor.needsUpdate = true;
+  group.add(crowd);
+
+  // === 4 COLOSSAL STADIUM FLOODLIGHT MASTS + VOLUMETRIC LIGHT CONES ===
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x222a38, roughness: 0.55, metalness: 0.55 });
+  const lampMat = new THREE.MeshBasicMaterial({ color: isThar ? 0xffd08a : 0xfff0c8 });
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: isThar ? 0xffb35c : 0xfff2cf,
+    transparent: true,
+    opacity: 0.065,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const px = Math.cos(a) * (r + 12.2);
+    const pz = Math.sin(a) * (r + 12.2);
+
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 22, 8), poleMat);
+    mast.position.set(px, 7.5, pz);
+    group.add(mast);
+
+    const bank = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.5, 0.9), lampMat);
+    bank.position.set(px, 18.2, pz);
+    bank.lookAt(0, 0, 0);
+    group.add(bank);
+
+    // Volumetric light beam cone aiming straight onto the center arena
+    const beam = new THREE.Mesh(new THREE.ConeGeometry(7.2, 24, 16, 1, true), beamMat);
+    beam.position.set(px * 0.55, 9.2, pz * 0.55);
+    beam.lookAt(0, 0, 0);
+    beam.rotateX(Math.PI / 2);
+    group.add(beam);
+  }
+
+  // === INDIAN FESTIVAL / STADIUM ARCHWAY RIBBONS ===
+  const archMat = new THREE.MeshStandardMaterial({
+    color: isThar ? 0xd9772f : 0xffb830,
+    metalness: 0.65,
+    roughness: 0.28,
+  });
+  for (let i = 0; i < 2; i++) {
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(r + 13.5, 0.36, 8, 56, Math.PI), archMat);
+    arch.rotation.y = (i * Math.PI) / 2;
+    arch.position.y = 0;
+    group.add(arch);
+  }
+
+  // === FULL 360° ENCLOSED BATTLEBOX PERIMETER WALL (NO RING-OUT!) ===
+  const wallGlassMat = new THREE.MeshBasicMaterial({
+    color: isThar ? 0xffd6a5 : 0x72efdd,
+    transparent: true,
+    opacity: 0.18,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const wallBase = new THREE.Mesh(
+    new THREE.CylinderGeometry(r + 0.15, r + 0.15, 0.9, 64, 1, true),
+    new THREE.MeshStandardMaterial({ color: isThar ? 0x3b2316 : 0x161f2e, metalness: 0.65, roughness: 0.35, side: THREE.DoubleSide })
+  );
+  wallBase.position.y = 0.45;
+  group.add(wallBase);
+
+  const wallGlass = new THREE.Mesh(
+    new THREE.CylinderGeometry(r + 0.15, r + 0.15, 2.4, 64, 1, true),
+    wallGlassMat
+  );
+  wallGlass.position.y = 2.1;
+  group.add(wallGlass);
+
+  // Glowing top bumper neon ring capping the enclosed stadium wall (triggers selective bloom!)
+  const topNeon = new THREE.Mesh(
+    new THREE.TorusGeometry(r + 0.15, 0.18, 8, 64).rotateX(Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: isThar ? 0xffb347 : 0x22eeff, toneMapped: false })
+  );
+  topNeon.position.y = 3.32;
+  group.add(topNeon);
+
+  // Heavy steel stanchion posts around the enclosed perimeter
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x222a38, metalness: 0.65, roughness: 0.35 });
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.36, 3.6, 0.36), frameMat);
+    post.position.set(Math.cos(a) * (r + 0.25), 1.8, Math.sin(a) * (r + 0.25));
+    post.rotation.y = -a;
+    group.add(post);
+  }
+
+  // === GIANT FLOATING OVERHEAD STADIUM JUMBOTRON RING ===
+  const jumboMat = new THREE.MeshBasicMaterial({ map: bannerTex, side: THREE.DoubleSide });
+  const jumbo = new THREE.Mesh(new THREE.CylinderGeometry(8.2, 8.2, 2.2, 36, 1, true), jumboMat);
+  jumbo.position.y = 18.8;
+  group.add(jumbo);
+  const jumboRim = new THREE.Mesh(
+    new THREE.TorusGeometry(8.25, 0.22, 8, 36).rotateX(Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: isThar ? 0xff9f1c : 0xffb830 })
+  );
+  jumboRim.position.y = 17.7;
+  group.add(jumboRim);
+
+  // === DISTINCT IN-ARENA TERRAIN & FLOOR PROPS (immediately visible during battle!) ===
+  if (arenaId === "mumbai_dockyard") {
+    // Yellow/black industrial dockyard rail tracks straight across the deck
+    const railMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.7, roughness: 0.3 });
+    for (const zOff of [-7.5, 7.5]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(r * 1.75, 0.08, 0.28), railMat);
+      rail.position.set(0, 0.03, zOff);
+      group.add(rail);
+    }
+  } else if (arenaId === "thar_scraplands") {
+    // Low sandy drift berms + half-buried rusted gears around inner edge
+    const sandMat = new THREE.MeshStandardMaterial({ color: 0xd9914e, roughness: 0.96 });
+    const rustMat = new THREE.MeshStandardMaterial({ color: 0x7a3e24, roughness: 0.85, metalness: 0.4 });
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const berm = new THREE.Mesh(new THREE.SphereGeometry(2.6, 12, 8), sandMat);
+      berm.scale.set(1.5, 0.28, 0.9);
+      berm.position.set(Math.cos(a) * (r - 2.2), 0.1, Math.sin(a) * (r - 2.2));
+      berm.rotation.y = -a;
+      group.add(berm);
+      const gear = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.22, 6, 8), rustMat);
+      gear.position.set(Math.cos(a + 0.5) * (r - 1.0), 0.3, Math.sin(a + 0.5) * (r - 1.0));
+      gear.rotation.set(0.35, -a, 0.2);
+      group.add(gear);
+    }
+  } else if (arenaId === "jaipur_stepwell") {
+    // Geometric stepped terracotta royal floor ring + corner arch markers
+    const stepMat = new THREE.MeshStandardMaterial({ color: 0xc96a4b, roughness: 0.8 });
+    const trimGold = new THREE.MeshBasicMaterial({ color: 0xf6c453 });
+    const octRing = new THREE.Mesh(new THREE.TorusGeometry(13.8, 0.24, 6, 8).rotateX(Math.PI / 2), stepMat);
+    octRing.position.y = 0.08;
+    const goldInlay = new THREE.Mesh(new THREE.TorusGeometry(7.2, 0.12, 6, 8).rotateX(Math.PI / 2), trimGold);
+    goldInlay.position.y = 0.05;
+    group.add(octRing, goldInlay);
+  } else if (arenaId === "hyderabad_neon") {
+    // Glowing neon cyber circuit lanes crisscrossing the deck!
+    const neonC = new THREE.MeshBasicMaterial({ color: 0x38d9f5, toneMapped: false });
+    const neonV = new THREE.MeshBasicMaterial({ color: 0xc77dff, toneMapped: false });
+    for (let i = 0; i < 2; i++) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(r * 1.85, 0.06, 0.24), i === 0 ? neonC : neonV);
+      strip.position.y = 0.04;
+      strip.rotation.y = (i * Math.PI) / 2;
+      group.add(strip);
+    }
+    const innerNeon = new THREE.Mesh(new THREE.TorusGeometry(9.2, 0.12, 8, 48).rotateX(Math.PI / 2), neonC);
+    innerNeon.position.y = 0.05;
+    group.add(innerNeon);
+  } else if (arenaId === "ladakh_glacier") {
+    // Translucent protruding ice crystal clusters lining the inner rim!
+    const iceMat = new THREE.MeshStandardMaterial({ color: 0x99e2ff, roughness: 0.14, metalness: 0.25, transparent: true, opacity: 0.86 });
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const shard = new THREE.Mesh(new THREE.ConeGeometry(0.95, 3.2 + (i % 2) * 1.2, 5), iceMat);
+      shard.position.set(Math.cos(a) * (r - 1.1), 1.0, Math.sin(a) * (r - 1.1));
+      shard.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.35;
+      group.add(shard);
+    }
+  } else if (arenaId === "sundarbans_mud") {
+    // Low mossy mud mounds + weathered wooden boardwalk strips
+    const mossMat = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.92 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.9 });
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.08, 1.4), woodMat);
+      plank.position.set(Math.cos(a) * (r - 3.6), 0.04, Math.sin(a) * (r - 3.6));
+      plank.rotation.y = -a + Math.PI / 2;
+      group.add(plank);
+      const mound = new THREE.Mesh(new THREE.SphereGeometry(1.8, 10, 8), mossMat);
+      mound.scale.set(1.3, 0.25, 1.0);
+      mound.position.set(Math.cos(a + 0.38) * (r - 1.5), 0.06, Math.sin(a + 0.38) * (r - 1.5));
+      group.add(mound);
+    }
+  } else if (arenaId === "varanasi_ghat") {
+    // Carved sandstone inner ghat step + glowing brass oil diyas around the battle ring
+    const stepMat = new THREE.MeshStandardMaterial({ color: 0xc2814b, roughness: 0.78 });
+    const diyaMat = new THREE.MeshBasicMaterial({ color: 0xffd166, toneMapped: false });
+    const ghatRing = new THREE.Mesh(new THREE.TorusGeometry(r - 0.6, 0.32, 6, 32).rotateX(Math.PI / 2), stepMat);
+    ghatRing.position.y = 0.14;
+    group.add(ghatRing);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const flame = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), diyaMat);
+      flame.position.set(Math.cos(a) * (r - 0.6), 0.62, Math.sin(a) * (r - 0.6));
+      group.add(flame);
+    }
+  }
+
+  // === DISTINCT 3D ARCHITECTURAL LANDMARKS PER STADIUM (not just recolored walls!) ===
+  const lmDist = r + 15.5;
+  if (arenaId === "mumbai_dockyard") {
+    // Stacked industrial shipping containers around the dockyard
+    const contCols = [0xd97706, 0x0284c7, 0xb91c1c, 0x0f766e];
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.15;
+      const mat = new THREE.MeshStandardMaterial({ color: contCols[i % contCols.length], roughness: 0.65, metalness: 0.35 });
+      const c1 = new THREE.Mesh(new THREE.BoxGeometry(5.8, 2.8, 2.6), mat);
+      c1.position.set(Math.cos(a) * lmDist, 1.4, Math.sin(a) * lmDist);
+      c1.rotation.y = -a + Math.PI / 2;
+      group.add(c1);
+      if (i % 2 === 0) {
+        const c2 = new THREE.Mesh(
+          new THREE.BoxGeometry(5.4, 2.6, 2.5),
+          new THREE.MeshStandardMaterial({ color: contCols[(i + 1) % contCols.length], roughness: 0.65, metalness: 0.35 })
+        );
+        c2.position.set(Math.cos(a) * lmDist, 4.1, Math.sin(a) * lmDist);
+        c2.rotation.y = -a + Math.PI / 2 + 0.08;
+        group.add(c2);
+      }
+    }
+  } else if (arenaId === "thar_scraplands") {
+    // Rolling desert sand dunes + rusted scrap towers
+    const duneMat = new THREE.MeshStandardMaterial({ color: 0xc27d42, roughness: 0.95 });
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const dune = new THREE.Mesh(new THREE.SphereGeometry(9 + (i % 3) * 3, 16, 10), duneMat);
+      dune.scale.set(1.4, 0.55, 1.1);
+      dune.position.set(Math.cos(a) * (r + 22), -1.8, Math.sin(a) * (r + 22));
+      group.add(dune);
+    }
+  } else if (arenaId === "jaipur_stepwell") {
+    // Terracotta royal stepwell arches (jharokha pavilions) + golden domes
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xb85c43, roughness: 0.78 });
+    const domeMat = new THREE.MeshStandardMaterial({ color: 0xf6c453, metalness: 0.65, roughness: 0.3 });
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const pav = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.BoxGeometry(4.4, 5.2, 4.4), stoneMat);
+      base.position.y = 2.6;
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(2.1, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), domeMat);
+      dome.position.y = 5.2;
+      const spire = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.8, 8), domeMat);
+      spire.position.y = 7.9;
+      pav.add(base, dome, spire);
+      pav.position.set(Math.cos(a) * lmDist, 0, Math.sin(a) * lmDist);
+      pav.rotation.y = -a;
+      group.add(pav);
+    }
+  } else if (arenaId === "hyderabad_neon") {
+    // Tall cyberpunk monolith towers + floating neon laser rings overhead!
+    const monoMat = new THREE.MeshStandardMaterial({ color: 0x111326, metalness: 0.8, roughness: 0.25 });
+    const neonC = new THREE.MeshBasicMaterial({ color: 0x38d9f5, toneMapped: false });
+    const neonV = new THREE.MeshBasicMaterial({ color: 0xc77dff, toneMapped: false });
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const h = 11 + (i % 3) * 6;
+      const mono = new THREE.Mesh(new THREE.BoxGeometry(2.6, h, 2.6), monoMat);
+      mono.position.set(Math.cos(a) * (lmDist + 2), h / 2 - 1, Math.sin(a) * (lmDist + 2));
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.28, h * 0.9, 2.75), i % 2 === 0 ? neonC : neonV);
+      mono.add(strip);
+      group.add(mono);
+    }
+    const holoRing = new THREE.Mesh(new THREE.TorusGeometry(r + 2.4, 0.22, 8, 56).rotateX(Math.PI / 2), neonV);
+    holoRing.position.y = 11.5;
+    group.add(holoRing);
+  } else if (arenaId === "ladakh_glacier") {
+    // Jagged snow-capped Himalayan mountain peaks + translucent ice crystal spires!
+    const iceMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, roughness: 0.18, metalness: 0.35 });
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 });
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      const h = 12 + (i % 4) * 5;
+      const peak = new THREE.Mesh(new THREE.ConeGeometry(4.8 + (i % 2) * 2.2, h, 6), i % 2 === 0 ? iceMat : rockMat);
+      peak.position.set(Math.cos(a) * (r + 18 + (i % 2) * 4), h / 2 - 3, Math.sin(a) * (r + 18 + (i % 2) * 4));
+      group.add(peak);
+    }
+  } else if (arenaId === "sundarbans_mud") {
+    // Lush multi-tiered jungle mangrove trees surrounding the wet mud arena!
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3525, roughness: 0.95 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x2d6a3e, roughness: 0.85 });
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const tree = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.72, 6.2, 8), trunkMat);
+      trunk.position.y = 3.1;
+      const c1 = new THREE.Mesh(new THREE.DodecahedronGeometry(3.2, 0), leafMat);
+      c1.position.y = 6.8;
+      const c2 = new THREE.Mesh(new THREE.DodecahedronGeometry(2.4, 0), leafMat);
+      c2.position.set(1.4, 8.2, 0.6);
+      tree.add(trunk, c1, c2);
+      tree.position.set(Math.cos(a) * (lmDist + (i % 2) * 2.5), 0, Math.sin(a) * (lmDist + (i % 2) * 2.5));
+      group.add(tree);
+    }
+  } else if (arenaId === "varanasi_ghat") {
+    // Carved sandstone temple shikhara spires + glowing floating golden diya lamps!
+    const ghatMat = new THREE.MeshStandardMaterial({ color: 0xc98a52, roughness: 0.72 });
+    const diyaMat = new THREE.MeshBasicMaterial({ color: 0xffd166, toneMapped: false });
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const shikhara = new THREE.Mesh(new THREE.ConeGeometry(2.8, 12, 4), ghatMat);
+      shikhara.position.set(Math.cos(a) * lmDist, 5.2, Math.sin(a) * lmDist);
+      shikhara.rotation.y = -a + Math.PI / 4;
+      group.add(shikhara);
+    }
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const diya = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 10), diyaMat);
+      diya.position.set(Math.cos(a) * (r + 3.2), 4.6 + Math.sin(i * 1.4) * 0.9, Math.sin(a) * (r + 3.2));
+      group.add(diya);
+    }
+  }
+
+  // === CC0 KENNEYNL 3D .GLB STADIUM DRESSING (Clouds, Trophy, Tents, Forest, Columns, Skyline!) ===
+  for (let i = 0; i < 6; i++) {
+    const ca = (i / 6) * Math.PI * 2 + 0.3;
+    spawnKenneyGlb("platformer/cloud.glb", group, Math.cos(ca) * (r + 18), 19 + (i % 2) * 3, Math.sin(ca) * (r + 18), 4.2, -ca);
+  }
+  spawnKenneyGlb("arena/trophy.glb", group, 0, 20.6, 0, 3.6, 0);
+
+  if (arenaId === "mumbai_dockyard" || arenaId === "hyderabad_neon") {
+    const bldgs = ["city/building-small-a.glb", "city/building-small-b.glb", "city/building-small-c.glb"];
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      spawnKenneyGlb(bldgs[i % bldgs.length], group, Math.cos(a) * (r + 24), 0, Math.sin(a) * (r + 24), 5.2, -a + Math.PI / 2);
+    }
+  } else if (arenaId === "thar_scraplands" || arenaId === "varanasi_ghat") {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.25;
+      spawnKenneyGlb("racing/decoration-tents.glb", group, Math.cos(a) * (r + 16), 0, Math.sin(a) * (r + 16), 3.4, -a);
+    }
+    if (arenaId === "varanasi_ghat") {
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        spawnKenneyGlb("arena/banner.glb", group, Math.cos(a) * (r + 7.2), 2.0, Math.sin(a) * (r + 7.2), 2.4, -a + Math.PI / 2);
+      }
+    }
+  } else if (arenaId === "jaipur_stepwell") {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.2;
+      spawnKenneyGlb("arena/column.glb", group, Math.cos(a) * (r + 7.4), 0, Math.sin(a) * (r + 7.4), 3.0, -a);
+    }
+  } else if (arenaId === "sundarbans_mud") {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.15;
+      spawnKenneyGlb(i % 2 === 0 ? "racing/decoration-forest.glb" : "arena/tree.glb", group, Math.cos(a) * (r + 16.5), 0, Math.sin(a) * (r + 16.5), 3.2, -a);
+    }
+  }
+
+  // Distant Indian city skyline / desert mesa silhouette beyond the stands
+  const skyMat = new THREE.MeshBasicMaterial({ color: isThar ? 0x5c3422 : 0x0e1726 });
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * Math.PI * 2;
+    const dist = r + 26 + (i % 3) * 4;
+    const bh = 8 + (i * 17) % 18;
+    const bw = 4 + (i % 3) * 2.5;
+    const bldg = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bw), skyMat);
+    bldg.position.set(Math.cos(a) * dist, bh / 2 - 4, Math.sin(a) * dist);
+    group.add(bldg);
+  }
+
+  // Overhead gantry crane arm
+  const craneArm = new THREE.Group();
+  const beam = new THREE.Mesh(
+    new THREE.BoxGeometry(30, 0.78, 0.78),
+    new THREE.MeshStandardMaterial({ color: isThar ? 0xd9772f : 0xf59e0b, roughness: 0.45, metalness: 0.4 })
+  );
+  beam.position.set(0, 14.5, -14.5);
+  craneArm.add(beam);
+  group.add(craneArm);
+
+  // Crane Drop Telegraph ring + falling cargo crate
+  const craneTelegraph = new THREE.Mesh(
+    new THREE.RingGeometry(2.05, 2.38, 32),
+    new THREE.MeshBasicMaterial({ color: 0xff3b30, side: THREE.DoubleSide, transparent: true, opacity: 0.92 })
+  );
+  craneTelegraph.rotation.x = -Math.PI / 2;
+  craneTelegraph.position.y = 0.09;
+  craneTelegraph.visible = false;
+  group.add(craneTelegraph);
+
+  const craneInner = new THREE.Mesh(
+    new THREE.CircleGeometry(2.2, 32),
+    new THREE.MeshBasicMaterial({ color: 0xff3b30, transparent: true, opacity: 0.28 })
+  );
+  craneInner.rotation.x = -Math.PI / 2;
+  craneInner.position.y = 0.07;
+  craneInner.visible = false;
+  group.add(craneInner);
+
+  const craneLoad = new THREE.Mesh(
+    new THREE.BoxGeometry(2.1, 1.5, 2.1),
+    new THREE.MeshStandardMaterial({ color: 0xff5a36, roughness: 0.4, metalness: 0.45 })
+  );
+  craneLoad.visible = false;
+  group.add(craneLoad);
+
+  const padMeshes = new Map<string, THREE.Group>();
+  const pillarMeshes = new Map<string, THREE.Group>();
+  const crateMeshes = new Map<string, THREE.Mesh>();
+  const mineMeshes = new Map<string, THREE.Group>();
+  const stripMeshes = new Map<string, THREE.Group>();
+  const crateGeo = new THREE.BoxGeometry(1.15, 0.95, 1.15);
+  let lastCrowdTime = -1;
+
+  const sync = (
+    pads: PowerPadState[],
+    crane: CraneHazardState,
+    time: number,
+    pillars: BumperPillar[] = [],
+    crates: ScrapCrate[] = [],
+    mines: MineState[] = [],
+    boostStrips: BoostStripState[] = []
+  ) => {
+    // Scroll LED scoreboard banner + gently drift dust/snow/ember motes!
+    bannerTex.offset.x = (time * 0.045) % 1;
+    craneArm.rotation.y = Math.sin(time * 0.25) * 0.22;
+    dustPoints.rotation.y = time * 0.03;
+    dustPoints.position.y = Math.sin(time * 0.6) * 0.45;
+
+    // Animated bouncing stadium crowd throttled to ~15 Hz (4x cheaper GPU uploads!)
+    if (time - lastCrowdTime >= 0.066) {
+      lastCrowdTime = time;
+      for (let i = 0; i < crowdCount; i += 2) {
+        const m = crowdMeta[i];
+        const bounce = Math.abs(Math.sin(time * 4.5 + m.phase)) * 0.32;
+        dummy.position.set(Math.cos(m.a) * m.rad, m.baseY + bounce, Math.sin(m.a) * m.rad);
+        dummy.rotation.y = -m.a;
+        dummy.updateMatrix();
+        crowd.setMatrixAt(i, dummy.matrix);
+      }
+      crowd.instanceMatrix.needsUpdate = true;
+    }
+
+    for (const pl of pillars) {
+      let pg = pillarMeshes.get(pl.id);
+      if (!pg) {
+        pg = new THREE.Group();
+        const core = new THREE.Mesh(
+          new THREE.CylinderGeometry(pl.radius * 0.88, pl.radius, 1.25, 14),
+          new THREE.MeshStandardMaterial({ color: 0x242c3c, roughness: 0.4, metalness: 0.6 })
+        );
+        core.position.y = 0.62;
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(pl.radius * 0.92, 0.14, 8, 18).rotateX(Math.PI / 2),
+          new THREE.MeshBasicMaterial({ color: 0xffb830 })
+        );
+        ring.position.y = 0.56;
+        pg.add(core, ring);
+        group.add(pg);
+        pillarMeshes.set(pl.id, pg);
+      }
+      pg.position.set(pl.x, 0, pl.z);
+    }
+
+    for (const cr of crates) {
+      let cm = crateMeshes.get(cr.id);
+      if (!cm) {
+        const iconTex = getCrateTexture(cr.reward);
+        const em = cr.reward === "mystery" ? 0x7c3aed : cr.reward === "charge" ? 0x92400e : 0x166534;
+        cm = new THREE.Mesh(
+          crateGeo,
+          new THREE.MeshStandardMaterial({
+            map: iconTex,
+            metalness: 0.42,
+            roughness: 0.3,
+            emissive: em,
+            emissiveMap: iconTex,
+            emissiveIntensity: cr.reward === "mystery" ? 0.95 : 0.65,
+          })
+        );
+        group.add(cm);
+        crateMeshes.set(cr.id, cm);
+      }
+      cm.visible = cr.alive;
+      cm.position.set(cr.x, 0.56 + Math.sin(time * (cr.reward === "mystery" ? 4.8 : 3.2) + cr.x) * 0.14, cr.z);
+      cm.rotation.y = time * (cr.reward === "mystery" ? 1.6 : 0.9);
+    }
+
+    // Stadium directional boost strips
+    for (const st of boostStrips) {
+      let sg = stripMeshes.get(st.id);
+      if (!sg) {
+        sg = new THREE.Group();
+        const pad = new THREE.Mesh(
+          new THREE.BoxGeometry(3.2, 0.06, 1.85),
+          new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.38 })
+        );
+        const arrow = new THREE.Mesh(
+          new THREE.ConeGeometry(0.65, 1.35, 3).rotateZ(-Math.PI / 2),
+          new THREE.MeshBasicMaterial({ color: 0xffd166 })
+        );
+        arrow.position.set(0.35, 0.08, 0);
+        sg.add(pad, arrow);
+        sg.position.set(st.x, 0.04, st.z);
+        sg.rotation.y = -st.angle;
+        group.add(sg);
+        stripMeshes.set(st.id, sg);
+      }
+      const pulse = 0.72 + Math.sin(time * 8 + st.x) * 0.28;
+      (sg.children[0] as THREE.Mesh).scale.set(1, 1, 0.92 + pulse * 0.1);
+    }
+
+    // Armed floor mines
+    const activeMines = new Set(mines.map((m) => m.id));
+    for (const [id, mg] of mineMeshes.entries()) {
+      if (!activeMines.has(id)) {
+        group.remove(mg);
+        mineMeshes.delete(id);
+      }
+    }
+    for (const m of mines) {
+      let mg = mineMeshes.get(m.id);
+      if (!mg) {
+        mg = new THREE.Group();
+        const body = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.55, 0.68, 0.22, 12),
+          new THREE.MeshStandardMaterial({ color: 0x1b2230, metalness: 0.65, roughness: 0.35 })
+        );
+        const light = new THREE.Mesh(
+          new THREE.SphereGeometry(0.2, 10, 10),
+          new THREE.MeshBasicMaterial({ color: 0xff3b30 })
+        );
+        light.position.y = 0.2;
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(m.radius - 0.1, m.radius, 24),
+          new THREE.MeshBasicMaterial({ color: 0xff3b30, side: THREE.DoubleSide, transparent: true, opacity: 0.45 })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.06;
+        mg.add(body, light, ring);
+        group.add(mg);
+        mineMeshes.set(m.id, mg);
+      }
+      mg.position.set(m.x, 0.1, m.z);
+      const blink = Math.sin(time * (m.armTimer <= 0 ? 16 : 6)) > 0;
+      (mg.children[1] as THREE.Mesh).visible = blink;
+    }
+
+    if (crane.active) {
+      craneTelegraph.visible = true;
+      craneInner.visible = true;
+      craneLoad.visible = true;
+      craneTelegraph.position.set(crane.x, 0.09, crane.z);
+      craneInner.position.set(crane.x, 0.07, crane.z);
+      const progress = Math.max(0, Math.min(1, 1 - crane.timer / crane.maxTimer));
+      craneInner.scale.setScalar(Math.max(0.08, progress));
+      craneTelegraph.scale.setScalar(0.95 + Math.sin(time * 24) * 0.06);
+      const dropY = progress < 0.6 ? 12.5 : 12.5 * (1 - Math.pow((progress - 0.6) / 0.4, 2));
+      craneLoad.position.set(crane.x, Math.max(0.75, dropY), crane.z);
+    } else {
+      craneTelegraph.visible = false;
+      craneInner.visible = false;
+      craneLoad.visible = false;
+    }
+
+    const activeIds = new Set(pads.map((p) => p.id));
+    for (const [id, mesh] of padMeshes.entries()) {
+      if (!activeIds.has(id)) {
+        group.remove(mesh);
+        padMeshes.delete(id);
+      }
+    }
+
+    for (const p of pads) {
+      let g = padMeshes.get(p.id);
+      if (!g) {
+        g = new THREE.Group();
+        const col = p.type === "overcharge" ? 0xffb830 : p.type === "repair" ? 0x2ecc71 : 0xc77dff;
+        const hex = new THREE.Mesh(
+          new THREE.CylinderGeometry(p.radius * 0.85, p.radius * 0.9, 0.14, 6),
+          new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.48 })
+        );
+        const rim = new THREE.Mesh(
+          new THREE.RingGeometry(p.radius * 0.78, p.radius * 0.98, 6),
+          new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide })
+        );
+        rim.rotation.x = -Math.PI / 2;
+        rim.position.y = 0.09;
+        g.add(hex, rim);
+        group.add(g);
+        padMeshes.set(p.id, g);
+      }
+      g.position.set(p.x, 0.04, p.z);
+      g.rotation.y = time * 1.1;
+      g.visible = p.cooldown <= 0;
+    }
+  };
+
+  // Persistent Terrain-Colored Drift Skid Marks (InstancedMesh Ring Buffer — 1 draw call!)
+  const MAX_SKIDS = 200;
+  const skidColor =
+    arenaId === "ladakh_glacier"
+      ? 0xe0f7ff
+      : arenaId === "thar_scraplands"
+      ? 0x5c3419
+      : arenaId === "sundarbans_mud"
+      ? 0x261d12
+      : 0x0b0e14;
+  const skidMesh = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(0.95, 0.26).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: skidColor, transparent: true, opacity: 0.36, depthWrite: false }),
+    MAX_SKIDS
+  );
+  skidMesh.count = MAX_SKIDS;
+  const skidDummy = new THREE.Object3D();
+  for (let i = 0; i < MAX_SKIDS; i++) {
+    skidDummy.position.set(0, -10, 0);
+    skidDummy.updateMatrix();
+    skidMesh.setMatrixAt(i, skidDummy.matrix);
+  }
+  skidMesh.instanceMatrix.needsUpdate = true;
+  group.add(skidMesh);
+  let skidHead = 0;
+  const addSkidMark = (x: number, z: number, angle: number) => {
+    for (const side of [-0.62, 0.62]) {
+      const rx = -Math.sin(angle) * side;
+      const rz = Math.cos(angle) * side;
+      skidDummy.position.set(x + rx, 0.032, z + rz);
+      skidDummy.rotation.set(0, -angle, 0);
+      skidDummy.updateMatrix();
+      skidMesh.setMatrixAt(skidHead, skidDummy.matrix);
+      skidHead = (skidHead + 1) % MAX_SKIDS;
+    }
+    skidMesh.instanceMatrix.needsUpdate = true;
+  };
+
+  return { group, craneTelegraph, craneInner, craneArm, padMeshes, sync, addSkidMark };
+}
+
+export function buildMumbaiDockyard(): ArenaRig {
+  return buildArena("mumbai_dockyard");
+}

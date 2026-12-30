@@ -1,0 +1,23 @@
+# Tombstone-inspired iconic low flat offset bar spinner!
+hull = box(1.24, 0.96, 0.36, at=(-0.22,0,0.36)) | mat("p", color=(0.18,0.20,0.24), metallic=0.72, roughness=0.34)
+boom = box(0.88, 0.30, 0.22, at=(0.56,0,0.36)) | mat("d", color=(0.12,0.13,0.15), metallic=0.82, roughness=0.32)
+bar = box(0.28, 2.76, 0.12, at=(0.94,0,0.36)) | mat("c", color=(0.82,0.84,0.88), metallic=0.94, roughness=0.18)
+tip_l = box(0.42, 0.34, 0.16, at=(0.94,1.22,0.36)) | mat("r", color=(0.92,0.18,0.14), metallic=0.58, roughness=0.28)
+tip_r = tip_l | mirror("y")
+
+visor = box(0.16, 0.50, 0.14, at=(0.33, 0, 0.44)) | mat("visor", color=(0.04,0.04,0.05), metallic=0.2, roughness=0.6)
+eye_l = box(0.10, 0.16, 0.07, at=(0.38, 0.18, 0.44), rot=(-16, 12, -8)) | mat("eye", color=(1.0,0.18,0.14), emissive=(1.0,0.18,0.14), roughness=0.15)
+eye_r = eye_l | mirror("y")
+
+
+tire_fl = cyl(0.32, 0.22, segs=18, axis="y") | move(-0.08, 0.64, 0.32) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_fl = cyl(0.186, 0.240, segs=14, axis="y") | move(-0.08, 0.64, 0.32) | mat("rim", color=(0.92,0.18,0.14), metallic=0.72, roughness=0.30)
+
+tire_fr = cyl(0.32, 0.22, segs=18, axis="y") | move(-0.08, -0.64, 0.32) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_fr = cyl(0.186, 0.240, segs=14, axis="y") | move(-0.08, -0.64, 0.32) | mat("rim", color=(0.92,0.18,0.14), metallic=0.72, roughness=0.30)
+
+tire_rl = cyl(0.32, 0.22, segs=18, axis="y") | move(-0.62, 0.64, 0.32) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_rl = cyl(0.186, 0.240, segs=14, axis="y") | move(-0.62, 0.64, 0.32) | mat("rim", color=(0.92,0.18,0.14), metallic=0.72, roughness=0.30)
+
+tire_rr = cyl(0.32, 0.22, segs=18, axis="y") | move(-0.62, -0.64, 0.32) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_rr = cyl(0.186, 0.240, segs=14, axis="y") | move(-0.62, -0.64, 0.32) | mat("rim", color=(0.92,0.18,0.14), metallic=0.72, roughness=0.30)

@@ -1,0 +1,21 @@
+# Full-body spinning saw ring (Gigabyte / Megabyte inspired)!
+ring_body = cyl(1.04, 0.38, segs=18, axis="z") | move(0,0,0.38) | mat("p", color=(0.12,0.68,0.92), metallic=0.62, roughness=0.28)
+teeth = union([box(0.28,0.16,0.16,at=(1.08*cos(i*pi/5),1.08*sin(i*pi/5),0.34),rot=(0,0,i*36)) for i in range(10)]) | mat("c", color=(0.86,0.90,0.94), metallic=0.92, roughness=0.20)
+pole = cone(0.36, 0.08, 0.44, segs=14) | move(0,0,0.78) | mat("d", color=(0.16,0.18,0.22), metallic=0.82, roughness=0.32)
+
+visor = box(0.16, 0.45, 0.14, at=(0.97, 0, 0.42)) | mat("visor", color=(0.04,0.04,0.05), metallic=0.2, roughness=0.6)
+eye_l = box(0.10, 0.16, 0.07, at=(1.02, 0.16, 0.42), rot=(-16, 12, -8)) | mat("eye", color=(0.2,0.95,1.0), emissive=(0.2,0.95,1.0), roughness=0.15)
+eye_r = eye_l | mirror("y")
+
+
+tire_fl = cyl(0.22, 0.2, segs=18, axis="y") | move(0.38, 0.52, 0.22) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_fl = cyl(0.128, 0.220, segs=14, axis="y") | move(0.38, 0.52, 0.22) | mat("rim", color=(0.12,0.68,0.92), metallic=0.72, roughness=0.30)
+
+tire_fr = cyl(0.22, 0.2, segs=18, axis="y") | move(0.38, -0.52, 0.22) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_fr = cyl(0.128, 0.220, segs=14, axis="y") | move(0.38, -0.52, 0.22) | mat("rim", color=(0.12,0.68,0.92), metallic=0.72, roughness=0.30)
+
+tire_rl = cyl(0.22, 0.2, segs=18, axis="y") | move(-0.38, 0.52, 0.22) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_rl = cyl(0.128, 0.220, segs=14, axis="y") | move(-0.38, 0.52, 0.22) | mat("rim", color=(0.12,0.68,0.92), metallic=0.72, roughness=0.30)
+
+tire_rr = cyl(0.22, 0.2, segs=18, axis="y") | move(-0.38, -0.52, 0.22) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_rr = cyl(0.128, 0.220, segs=14, axis="y") | move(-0.38, -0.52, 0.22) | mat("rim", color=(0.12,0.68,0.92), metallic=0.72, roughness=0.30)

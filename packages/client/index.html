@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>JUGAAD WARS: Bot Fight Arena</title>
+    <script src="https://sdk.crazygames.com/crazygames-sdk-v3.js" async></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Inter:wght@500;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+    <div id="floating-layer" aria-hidden="true"></div>
+    <div id="world-hp-layer" aria-hidden="true"></div>
+
+    <!-- TOP BAR (Clean, single-row, never overlaps panels) -->
+    <header id="top-bar">
+      <div class="brand">
+        <span class="badge-dot"></span>
+        <span>JUGAAD WARS</span>
+        <span class="sub-tag" id="arena-pill">MUMBAI DOCKYARD</span>
+      </div>
+      <div class="top-stats">
+        <div class="pill" id="scrap-pill">SCRAP <strong id="scrap-count">120</strong></div>
+        <div class="pill" id="wins-pill">WINS <strong id="wins-count">0</strong></div>
+        <button class="icon-btn" id="cam-btn" title="Switch Camera POV (C)">WIDE</button>
+        <button class="icon-btn" id="lang-btn" title="Toggle English / Hinglish">EN</button>
+        <button class="icon-btn" id="mute-btn" title="Toggle Audio">SFX</button>
+      </div>
+    </header>
+
+    <!-- SCREEN 1: CLEAN MAIN MENU -->
+    <section id="menu-ui" class="overlay menu-overlay">
+      <div class="menu-left">
+        <h1 class="title">BUILD.<br /><span>BATTLE.</span><br />JUGAAD.</h1>
+        <p class="tagline" id="tagline-text">
+          Indian Combat Robotics • Physics Knockout • BYOW Forge
+        </p>
+
+        <div class="stadium-pick-wrap">
+          <div class="panel-label">CHOOSE STADIUM</div>
+          <div id="menu-arena-grid" class="arena-grid"></div>
+        </div>
+
+        <nav class="menu-nav">
+          <button id="play-btn" class="cta-btn">PLAY KNOCKOUT</button>
+          <button id="training-btn" class="menu-btn">TRAINING ARENA</button>
+          <button id="open-garage-btn" class="menu-btn">GARAGE &amp; BYOW</button>
+          <button id="open-mp-btn" class="menu-btn">MULTIPLAYER &amp; DAILY</button>
+          <div class="menu-subrow">
+            <button id="open-tutorial-btn" class="secondary-btn small-btn">TUTORIAL</button>
+            <button id="open-controls-btn" class="secondary-btn small-btn">CONTROLS</button>
+          </div>
+        </nav>
+
+        <div id="net-status" class="net-status hidden"></div>
+      </div>
+    </section>
+
+    <!-- SCREEN 2: CLEAN TABBED GARAGE (Fits 1280x720 with ZERO overflow!) -->
+    <section id="garage-ui" class="overlay hidden">
+      <div class="garage-left">
+        <button id="garage-back-btn" class="secondary-btn small-btn back-btn">← MENU</button>
+        <div class="panel">
+          <div class="panel-label">ACTIVE BUILD</div>
+          <div class="archetype-row">
+            <span id="build-archetype" class="chip accent">JUGAAD</span>
+            <span id="build-garage" class="chip">AGNI</span>
+          </div>
+          <div class="stat-grid">
+            <div class="stat-row"><span>HP</span><div class="bar"><i id="stat-hp"></i></div></div>
+            <div class="stat-row"><span>SPEED</span><div class="bar"><i id="stat-speed"></i></div></div>
+            <div class="stat-row"><span>POWER</span><div class="bar"><i id="stat-power"></i></div></div>
+            <div class="stat-row"><span>WEIGHT</span><div class="bar"><i id="stat-weight"></i></div></div>
+          </div>
+        </div>
+        <button id="garage-play-btn" class="cta-btn">PLAY NOW</button>
+        <button id="garage-train-btn" class="secondary-btn small-btn">TEST IN TRAINING</button>
+      </div>
+
+      <div class="garage-right">
+        <div class="panel garage-tabbed">
+          <div class="tab-bar tab-6" role="tablist">
+            <button class="tab-btn active" data-tab="chassis">BODY</button>
+            <button class="tab-btn" data-tab="front">FRONT</button>
+            <button class="tab-btn" data-tab="upper">UPPER</button>
+            <button class="tab-btn" data-tab="side">SIDE</button>
+            <button class="tab-btn" data-tab="back">BACK</button>
+            <button class="tab-btn" data-tab="livery">PAINT</button>
+          </div>
+
+          <div class="tab-pane" data-pane="chassis">
+            <div id="body-options" class="option-grid compact preset-scroll"></div>
+          </div>
+          <div class="tab-pane hidden" data-pane="front">
+            <div id="front-options" class="option-grid preset-scroll"></div>
+          </div>
+          <div class="tab-pane hidden" data-pane="upper">
+            <div id="upper-options" class="option-grid preset-scroll"></div>
+            <button id="open-byow-btn" class="secondary-btn small-btn full-w">DRAW YOUR WEAPON (BYOW)</button>
+          </div>
+          <div class="tab-pane hidden" data-pane="side">
+            <div id="side-options" class="option-grid preset-scroll"></div>
+          </div>
+          <div class="tab-pane hidden" data-pane="back">
+            <div id="back-options" class="option-grid preset-scroll"></div>
+          </div>
+          <div class="tab-pane hidden" data-pane="livery">
+            <div id="livery-options" class="swatch-row"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MULTIPLAYER & DAILY MODAL -->
+    <section id="mp-modal" class="overlay modal-backdrop hidden">
+      <div class="byow-card wide-card">
+        <div class="byow-head">
+          <div>
+            <div class="panel-label">ONLINE &amp; ARENA</div>
+            <h2 class="byow-title">MULTIPLAYER</h2>
+          </div>
+          <button id="mp-close-btn" class="icon-btn">✕</button>
+        </div>
+
+        <div class="panel-label">PILOT CALLSIGN</div>
+        <div class="room-row">
+          <input id="player-name-input" class="code-input flex-1" maxlength="12" placeholder="PILOT-01" />
+        </div>
+
+        <div class="room-row">
+          <button id="online-btn" class="cta-btn small flex-1">QUICK ONLINE</button>
+          <button id="arena-btn" class="secondary-btn small-btn">MUMBAI</button>
+        </div>
+
+        <div class="panel-label">PRIVATE ROOM CODE (HUMANS ONLY — NO AI BOTS)</div>
+        <div class="room-row">
+          <input id="room-code-input" class="code-input flex-1" maxlength="4" placeholder="JUG7" />
+          <button id="join-room-btn" class="secondary-btn small-btn">JOIN CODE</button>
+        </div>
+
+        <div class="panel-label">DAILY SEEDED CHALLENGE</div>
+        <div class="room-row">
+          <span class="room-chip" id="daily-title">LOADING...</span>
+          <button id="daily-btn" class="secondary-btn small-btn">PLAY DAILY</button>
+        </div>
+        <div id="lb-list" class="scoreboard compact-lb"></div>
+      </div>
+    </section>
+
+    <!-- TUTORIAL MODAL -->
+    <section id="tutorial-modal" class="overlay modal-backdrop hidden">
+      <div class="byow-card wide-card">
+        <div class="byow-head">
+          <div>
+            <div class="panel-label">HOW TO WIN</div>
+            <h2 class="byow-title">TUTORIAL</h2>
+          </div>
+          <button id="tutorial-close-btn" class="icon-btn">✕</button>
+        </div>
+
+        <div class="tut-grid">
+          <div class="tut-card">
+            <strong>1. DRIVE &amp; DRIFT</strong>
+            <p>Your bot has real RC tire grip. Use turns to swing behind enemies and dodge hazards.</p>
+          </div>
+          <div class="tut-card">
+            <strong>2. TAP vs POWER STRIKE</strong>
+            <p>Tap <b>LMB</b> for a fast slash. Hold <b>LMB</b> (0.25s+) and release for a heavy airborne Power Strike!</p>
+          </div>
+          <div class="tut-card">
+            <strong>3. FLANK CRIT &amp; BLOCK</strong>
+            <p>Hitting a bot's rear deals <b>CRIT ×1.45 DMG</b>! Front shields/wedges deflect &amp; rebound hits.</p>
+          </div>
+          <div class="tut-card">
+            <strong>4. DESTRUCTION ONLY (NO RING-OUT)</strong>
+            <p>Solid enclosed stadium! Win by <b>Drain KO</b> (0 HP), <b>Burst KO</b> (&lt;30% HP shatter), or slam foes into walls for <b>WALL SLAM!</b></p>
+          </div>
+        </div>
+
+        <div class="go-actions">
+          <button id="tut-train-btn" class="cta-btn small">TRY TRAINING ARENA</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- CONTROLS & ACCESSIBILITY SETTINGS MODAL -->
+    <section id="controls-modal" class="overlay modal-backdrop hidden">
+      <div class="byow-card">
+        <div class="byow-head">
+          <div>
+            <div class="panel-label">CUSTOMIZE</div>
+            <h2 class="byow-title">CONTROLS</h2>
+          </div>
+          <button id="controls-close-btn" class="icon-btn">✕</button>
+        </div>
+        <p class="byow-sub">Click any action below and press a new key to rebind.</p>
+
+        <div id="keybind-list" class="keybind-list"></div>
+
+        <div class="ink-wrap">
+          <div class="ink-label"><span>CAMERA SHAKE</span><strong id="shake-val">100%</strong></div>
+          <input id="shake-slider" type="range" min="0" max="100" value="100" />
+        </div>
+
+        <div class="go-actions">
+          <button id="controls-reset-btn" class="secondary-btn small-btn">RESET DEFAULTS</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- BYOW CANVAS FORGE -->
+    <section id="byow-modal" class="overlay modal-backdrop hidden">
+      <div class="byow-card">
+        <div class="byow-head">
+          <div>
+            <div class="panel-label">BRING YOUR OWN WEAPON</div>
+            <h2 class="byow-title">BYOW FORGE</h2>
+          </div>
+          <button id="byow-close-btn" class="icon-btn">✕</button>
+        </div>
+        <p class="byow-sub">Draw your weapon shape! Reach, sharpness &amp; bulk determine its 3D mesh &amp; power.</p>
+
+        <canvas id="byow-canvas" width="320" height="240"></canvas>
+
+        <div class="ink-wrap">
+          <div class="ink-label"><span>INK BUDGET</span><strong id="byow-ink-text">0%</strong></div>
+          <div class="bar"><i id="byow-ink-bar" style="width:0%"></i></div>
+        </div>
+
+        <div class="byow-presets">
+          <button class="icon-btn" id="byow-preset-trishul">TRISHUL</button>
+          <button class="icon-btn" id="byow-preset-chakram">CHAKRAM</button>
+          <button class="icon-btn" id="byow-preset-katar">KATAR</button>
+          <button class="icon-btn" id="byow-clear-btn">CLEAR</button>
+        </div>
+
+        <div class="byow-stats">
+          <span class="chip accent" id="byow-arch">TRISHUL PRONG</span>
+          <span class="chip" id="byow-reach">REACH 3.6</span>
+          <span class="chip" id="byow-dmg">DMG 1.2x</span>
+          <span class="chip" id="byow-cd">CD 0.7s</span>
+        </div>
+
+        <div class="byow-colors">
+          <button class="byow-col active" data-col="#ffb830" style="background:#ffb830"></button>
+          <button class="byow-col" data-col="#ff5a36" style="background:#ff5a36"></button>
+          <button class="byow-col" data-col="#00d1ff" style="background:#00d1ff"></button>
+          <button class="byow-col" data-col="#1ed7a0" style="background:#1ed7a0"></button>
+          <button class="byow-col" data-col="#c77dff" style="background:#c77dff"></button>
+        </div>
+
+        <div class="go-actions">
+          <button id="byow-equip-btn" class="cta-btn small">EQUIP 3D WEAPON</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- BATTLE HUD -->
+    <section id="hud-ui" class="hidden">
+      <div id="hud-top-center">
+        <button id="hud-menu-btn" class="icon-btn hud-exit">← MENU</button>
+        <div class="match-timer" id="match-timer">02:00</div>
+        <div class="alive-count" id="alive-count">4 ALIVE</div>
+      </div>
+
+      <div id="bot-cards"></div>
+      <div id="kill-feed" aria-live="polite"></div>
+      <div id="streak-banner" class="hidden"></div>
+
+      <div id="hud-bottom">
+        <div class="player-meters">
+          <div class="meter-wrap">
+            <span>HP</span>
+            <div class="meter hp"><i id="player-hp-bar"></i></div>
+            <strong id="player-hp-num">100</strong>
+          </div>
+          <div class="meter-wrap">
+            <span>CHARGE / RPM</span>
+            <div class="meter charge"><i id="player-charge-bar"></i></div>
+            <strong id="player-charge-num">0%</strong>
+          </div>
+        </div>
+
+        <div class="ability-bar">
+          <button class="ab-btn" id="ab-atk"><kbd>LMB</kbd><span>STRIKE</span><em id="cd-atk"></em></button>
+          <button class="ab-btn" id="ab-dash"><kbd id="lbl-dash">SPC</kbd><span>DASH</span><em id="cd-dash"></em></button>
+          <button class="ab-btn" id="ab-emp"><kbd id="lbl-emp">Q</kbd><span>EMP</span><em id="cd-emp"></em></button>
+          <button class="ab-btn" id="ab-patch"><kbd id="lbl-patch">E</kbd><span>PATCH</span><em id="cd-patch"></em></button>
+          <button class="ab-btn" id="ab-side"><kbd>F</kbd><span>SIDE</span><em id="cd-side">RDY</em></button>
+          <button class="ab-btn item" id="ab-item"><kbd>G</kbd><span>ITEM</span><em id="cd-item">EMPTY</em></button>
+          <button class="ab-btn ult" id="ab-ult"><kbd id="lbl-ult">R</kbd><span>OVERDRIVE</span><em id="cd-ult"></em></button>
+        </div>
+      </div>
+
+      <!-- MOBILE TOUCH CONTROLS -->
+      <div id="touch-controls">
+        <div id="joystick-zone">
+          <div id="joystick-base"><div id="joystick-knob"></div></div>
+        </div>
+        <div id="touch-actions">
+          <button id="t-atk">ATK</button>
+          <button id="t-dash">DASH</button>
+          <button id="t-emp">EMP</button>
+          <button id="t-ult">ULT</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- POST MATCH -->
+    <section id="gameover-ui" class="overlay hidden">
+      <div class="gameover-card">
+        <div id="go-kicker" class="go-kicker">MATCH OVER</div>
+        <h2 id="go-title" class="go-title">VICTORY!</h2>
+        <p id="go-reason" class="go-reason">Champion of Mumbai Dockyard</p>
+        <div id="go-scoreboard" class="scoreboard"></div>
+        <div class="go-reward" id="go-reward">+45 SCRAP</div>
+        <div class="go-actions">
+          <button id="rematch-btn" class="cta-btn">REMATCH</button>
+          <button id="garage-btn" class="secondary-btn">MENU</button>
+        </div>
+      </div>
+    </section>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

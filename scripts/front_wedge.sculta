@@ -1,0 +1,32 @@
+# MODULAR FRONT WEDGE PLOW (centered near X=0 mounting face, extends +X)
+orange_mat = (0.90, 0.45, 0.14)
+gunmetal_mat = (0.20, 0.21, 0.23)
+dark_steel = (0.14, 0.15, 0.17)
+
+plow_pts = [
+  (0.0, 0.12),
+  (0.50, 0.06),
+  (0.52, 0.10),
+  (0.08, 0.40),
+  (-0.02, 0.36)
+]
+plow_plate = extrude2d(plow_pts, -0.78, 0.78, plane="xz")
+  | mat("plow", color=gunmetal_mat, metallic=0.75, roughness=0.36)
+
+accent_l = box(0.36, 0.24, 0.05, at=(0.26, 0.50, 0.24), rot=(0, 32, 0))
+  | mat("baagh_orange", color=orange_mat, metallic=0.38, roughness=0.42)
+accent_r = accent_l | mirror("y")
+
+gusset_pts = [
+  (-0.02, 0.12),
+  (0.48, 0.06),
+  (0.10, 0.44),
+  (-0.04, 0.40)
+]
+rib_1 = extrude2d(gusset_pts, 0.22, 0.30, plane="xz")
+  | mat("rib", color=dark_steel, metallic=0.8, roughness=0.35)
+rib_2 = rib_1 | mirror("y")
+rib_3 = extrude2d(gusset_pts, 0.68, 0.76, plane="xz")
+  | mat("rib_out", color=dark_steel, metallic=0.8, roughness=0.35)
+rib_4 = rib_3 | mirror("y")
+

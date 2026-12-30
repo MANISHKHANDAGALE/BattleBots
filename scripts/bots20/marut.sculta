@@ -1,0 +1,22 @@
+# Bronco-inspired long rectangular pneumatic flipper with wheel guards!
+hull = box(1.88, 0.92, 0.44, at=(-0.10,0,0.40)) | mat("p", color=(0.18,0.76,0.58), metallic=0.56, roughness=0.32)
+flip = box(1.06, 0.88, 0.14, at=(0.88,0,0.34), rot=(0,18,0)) | mat("c", color=(0.88,0.90,0.94), metallic=0.86, roughness=0.22)
+guard_l = box(1.62, 0.16, 0.46, at=(-0.08,0.82,0.42)) | mat("d", color=(0.18,0.20,0.24), metallic=0.78, roughness=0.34)
+guard_r = guard_l | mirror("y")
+
+visor = box(0.16, 0.50, 0.14, at=(0.81, 0, 0.52)) | mat("visor", color=(0.04,0.04,0.05), metallic=0.2, roughness=0.6)
+eye_l = box(0.10, 0.16, 0.07, at=(0.86, 0.18, 0.52), rot=(-16, 12, -8)) | mat("eye", color=(0.3,1.0,0.8), emissive=(0.3,1.0,0.8), roughness=0.15)
+eye_r = eye_l | mirror("y")
+
+
+tire_fl = cyl(0.28, 0.22, segs=18, axis="y") | move(0.56, 0.64, 0.28) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_fl = cyl(0.162, 0.240, segs=14, axis="y") | move(0.56, 0.64, 0.28) | mat("rim", color=(0.18,0.76,0.58), metallic=0.72, roughness=0.30)
+
+tire_fr = cyl(0.28, 0.22, segs=18, axis="y") | move(0.56, -0.64, 0.28) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_fr = cyl(0.162, 0.240, segs=14, axis="y") | move(0.56, -0.64, 0.28) | mat("rim", color=(0.18,0.76,0.58), metallic=0.72, roughness=0.30)
+
+tire_rl = cyl(0.28, 0.22, segs=18, axis="y") | move(-0.68, 0.64, 0.28) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_rl = cyl(0.162, 0.240, segs=14, axis="y") | move(-0.68, 0.64, 0.28) | mat("rim", color=(0.18,0.76,0.58), metallic=0.72, roughness=0.30)
+
+tire_rr = cyl(0.28, 0.22, segs=18, axis="y") | move(-0.68, -0.64, 0.28) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_rr = cyl(0.162, 0.240, segs=14, axis="y") | move(-0.68, -0.64, 0.28) | mat("rim", color=(0.18,0.76,0.58), metallic=0.72, roughness=0.30)

@@ -1,0 +1,157 @@
+# BAAGH — Indian Tiger-Inspired Combat Robot (Sculta-Pipe CAD)
+# Facing +X forward, Z up, +/-Y left/right (exports to glTF Y-up)
+
+# Materials
+orange_mat = (0.90, 0.45, 0.14)
+gunmetal_mat = (0.20, 0.21, 0.23)
+dark_steel = (0.14, 0.15, 0.17)
+brushed_steel = (0.58, 0.59, 0.61)
+rubber_mat = (0.10, 0.10, 0.11)
+stripe_mat = (0.09, 0.09, 0.10)
+amber_glow = (1.0, 0.58, 0.08)
+
+# 1. Main sloped armored wedge hull (Saffron-Orange)
+hull_pts = [
+  (-0.82, 0.18),
+  (0.76, 0.18),
+  (0.84, 0.34),
+  (0.46, 0.72),
+  (-0.62, 0.74),
+  (-0.88, 0.52),
+  (-0.88, 0.28)
+]
+hull = extrude2d(hull_pts, -0.56, 0.56, plane="xz")
+  | mat("baagh_orange", color=orange_mat, metallic=0.35, roughness=0.42)
+
+# Gunmetal upper shoulder frame rails (left & right)
+frame_pts = [
+  (-0.80, 0.24),
+  (0.72, 0.24),
+  (0.80, 0.36),
+  (0.44, 0.75),
+  (-0.64, 0.76),
+  (-0.84, 0.54)
+]
+frame_l = extrude2d(frame_pts, 0.50, 0.60, plane="xz")
+  | mat("gunmetal", color=gunmetal_mat, metallic=0.72, roughness=0.38)
+frame_r = frame_l | mirror("y")
+
+# Saw-bay recessed dark surround deck
+saw_bay = box(0.86, 0.44, 0.20, at=(-0.05, 0.0, 0.66))
+  | mat("dark_steel", color=dark_steel, metallic=0.75, roughness=0.40)
+
+# Tiger-stripe raised armor chevrons on hull flanks (left & right)
+stripes_l = union([
+  box(0.06, 0.04, 0.26, at=(x, 0.565, 0.48), rot=(0, 22, 0))
+  for x in [-0.46, -0.28, -0.10, 0.08, 0.26]
+]) | mat("stripe", color=stripe_mat, metallic=0.25, roughness=0.55)
+stripes_r = stripes_l | mirror("y")
+
+# Front sloped gunmetal brow & visor recess
+brow = box(0.28, 0.64, 0.16, at=(0.64, 0.0, 0.58), rot=(0, 32, 0))
+  | mat("brow", color=gunmetal_mat, metallic=0.78, roughness=0.34)
+brow_nose = box(0.32, 0.28, 0.20, at=(0.74, 0.0, 0.46), rot=(0, 18, 0))
+  | mat("nose", color=dark_steel, metallic=0.78, roughness=0.36)
+visor_recess = box(0.14, 0.58, 0.14, at=(0.66, 0.0, 0.48), rot=(0, 22, 0))
+  | mat("visor_bg", color=(0.04, 0.04, 0.05), metallic=0.2, roughness=0.6)
+
+# Fierce angled glowing amber LED eyes
+eye_l = box(0.10, 0.18, 0.07, at=(0.71, 0.18, 0.50), rot=(-16, 18, -10))
+  | mat("amber_eye", color=amber_glow, emissive=amber_glow, roughness=0.15)
+eye_r = eye_l | mirror("y")
+
+# 2. Wide heavy-duty front bulldozer wedge plow + 4 gusset ribs
+plow_pts = [
+  (0.76, 0.12),
+  (1.24, 0.06),
+  (1.26, 0.10),
+  (0.84, 0.40),
+  (0.74, 0.36)
+]
+plow_plate = extrude2d(plow_pts, -0.78, 0.78, plane="xz")
+  | mat("plow", color=gunmetal_mat, metallic=0.75, roughness=0.36)
+
+# Plow orange tiger-stripe corner plates
+plow_accent_l = box(0.36, 0.24, 0.05, at=(1.02, 0.50, 0.24), rot=(0, 32, 0))
+  | mat("plow_orange", color=orange_mat, metallic=0.35, roughness=0.45)
+plow_accent_r = plow_accent_l | mirror("y")
+
+# 4 vertical gusset ribs reinforcing the wedge
+gusset_pts = [
+  (0.74, 0.12),
+  (1.22, 0.06),
+  (0.86, 0.44),
+  (0.72, 0.40)
+]
+rib_1 = extrude2d(gusset_pts, 0.22, 0.30, plane="xz")
+  | mat("rib", color=dark_steel, metallic=0.8, roughness=0.35)
+rib_2 = rib_1 | mirror("y")
+rib_3 = extrude2d(gusset_pts, 0.68, 0.76, plane="xz")
+  | mat("rib_out", color=dark_steel, metallic=0.8, roughness=0.35)
+rib_4 = rib_3 | mirror("y")
+
+# 3. Top-mounted vertical circular saw blade + heavy cast-iron dual-bolt bracket
+saw_blade = gear(20, m=0.038, h=0.055, bore=0.14)
+  | rot(90, 0, 0)
+  | move(0.08, 0.0, 0.90)
+  | mat("saw_blade", color=brushed_steel, metallic=0.92, roughness=0.22)
+
+saw_axle = cyl(0.09, 0.34, segs=20, axis="y")
+  | move(0.08, 0.0, 0.90)
+  | mat("saw_axle", color=dark_steel, metallic=0.85, roughness=0.32)
+
+bracket_pts = [
+  (-0.42, 0.68),
+  (0.24, 0.68),
+  (0.22, 0.96),
+  (0.08, 1.06),
+  (-0.28, 1.04),
+  (-0.44, 0.84)
+]
+bracket_l = extrude2d(bracket_pts, 0.07, 0.15, plane="xz")
+  | mat("bracket", color=gunmetal_mat, metallic=0.78, roughness=0.36)
+bracket_r = bracket_l | mirror("y")
+
+# Hydraulic elbow pipe feeding the saw motor
+hydro_pipe = tube([(-0.34, 0.22, 0.70), (-0.34, 0.22, 0.88), (-0.18, 0.16, 0.90)], r=0.035)
+  | mat("hydro", color=brushed_steel, metallic=0.86, roughness=0.26)
+
+# 4. Armored fender guards over rear/side flanks
+fender_l = box(0.62, 0.22, 0.26, at=(-0.44, 0.68, 0.44))
+  | mat("fender", color=gunmetal_mat, metallic=0.72, roughness=0.38)
+fender_r = fender_l | mirror("y")
+side_pod_l = box(0.56, 0.20, 0.28, at=(0.04, 0.64, 0.34))
+  | mat("pod", color=orange_mat, metallic=0.38, roughness=0.42)
+side_pod_r = side_pod_l | mirror("y")
+
+# 5. Oversized rugged off-road wheels with radial treads + orange rim rings
+def mk_tread(i) = box(0.08, 0.25, 0.07, at=(0.31 * cos(i * 2 * pi / 16), 0, 0.31 * sin(i * 2 * pi / 16)), rot=(0, -i * 360 / 16, 0))
+def mk_tire(wx, wy, wz) = cyl(0.32, 0.24, segs=24, axis="y") | move(wx, wy, wz)
+def mk_treads(wx, wy, wz) = union([mk_tread(i) for i in range(16)]) | move(wx, wy, wz)
+def mk_rim(wx, wy, wz) = cyl(0.19, 0.255, segs=20, axis="y") | move(wx, wy, wz)
+def mk_ring(wx, wy, wz) = torus(0.195, 0.018, segs=24, rings=10) | rot(90, 0, 0) | move(wx, wy + (0.125 if wy > 0 else -0.125), wz)
+def mk_hub(wx, wy, wz) = cyl(0.09, 0.275, segs=12, axis="y") | move(wx, wy, wz)
+
+tire_fl = mk_tire(0.46, 0.72, 0.32) | mat("tire", color=rubber_mat, metallic=0.05, roughness=0.88)
+tread_fl = mk_treads(0.46, 0.72, 0.32) | mat("tread", color=rubber_mat, metallic=0.05, roughness=0.90)
+rim_fl = mk_rim(0.46, 0.72, 0.32) | mat("rim", color=dark_steel, metallic=0.80, roughness=0.34)
+ring_fl = mk_ring(0.46, 0.72, 0.32) | mat("rim_orange", color=orange_mat, metallic=0.45, roughness=0.35)
+hub_fl = mk_hub(0.46, 0.72, 0.32) | mat("hub", color=gunmetal_mat, metallic=0.85, roughness=0.28)
+
+tire_fr = tire_fl | mirror("y")
+tread_fr = tread_fl | mirror("y")
+rim_fr = rim_fl | mirror("y")
+ring_fr = ring_fl | mirror("y")
+hub_fr = hub_fl | mirror("y")
+
+tire_rl = tire_fl | move(-0.92, 0, 0)
+tread_rl = tread_fl | move(-0.92, 0, 0)
+rim_rl = rim_fl | move(-0.92, 0, 0)
+ring_rl = ring_fl | move(-0.92, 0, 0)
+hub_rl = hub_fl | move(-0.92, 0, 0)
+
+tire_rr = tire_fr | move(-0.92, 0, 0)
+tread_rr = tread_fr | move(-0.92, 0, 0)
+rim_rr = rim_fr | move(-0.92, 0, 0)
+ring_rr = ring_fr | move(-0.92, 0, 0)
+hub_rr = hub_fr | move(-0.92, 0, 0)

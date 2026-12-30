@@ -1,0 +1,22 @@
+hull = extrude2d([(-0.82,0.20),(0.78,0.20),(0.86,0.36),(0.46,0.72),(-0.62,0.74),(-0.88,0.52)], -0.56, 0.56, plane="xz") | mat("p", color=(0.92,0.44,0.12), metallic=0.45, roughness=0.38)
+stripes = union([box(0.06, 1.18, 0.24, at=(x,0,0.48), rot=(0,22,0)) for x in [-0.46,-0.22,0.02,0.26]]) | mat("s", color=(0.09,0.09,0.10), metallic=0.2, roughness=0.55)
+plow = extrude2d([(0.76,0.10),(1.28,0.05),(0.86,0.42),(0.74,0.36)], -0.78, 0.78, plane="xz") | mat("d", color=(0.20,0.22,0.25), metallic=0.78, roughness=0.34)
+saw = gear(18, m=0.038, h=0.06, bore=0.12) | rot(90,0,0) | move(0.08,0,0.92) | mat("c", color=(0.76,0.80,0.84), metallic=0.92, roughness=0.20)
+brk = box(0.54, 0.26, 0.34, at=(-0.06,0,0.80)) | mat("d", color=(0.18,0.20,0.24), metallic=0.78, roughness=0.36)
+
+visor = box(0.16, 0.50, 0.14, at=(0.71, 0, 0.50)) | mat("visor", color=(0.04,0.04,0.05), metallic=0.2, roughness=0.6)
+eye_l = box(0.10, 0.16, 0.07, at=(0.76, 0.18, 0.50), rot=(-16, 12, -8)) | mat("eye", color=(1.0,0.62,0.12), emissive=(1.0,0.62,0.12), roughness=0.15)
+eye_r = eye_l | mirror("y")
+
+
+tire_fl = cyl(0.32, 0.24, segs=18, axis="y") | move(0.46, 0.72, 0.32) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_fl = cyl(0.186, 0.260, segs=14, axis="y") | move(0.46, 0.72, 0.32) | mat("rim", color=(0.92,0.44,0.12), metallic=0.72, roughness=0.30)
+
+tire_fr = cyl(0.32, 0.24, segs=18, axis="y") | move(0.46, -0.72, 0.32) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_fr = cyl(0.186, 0.260, segs=14, axis="y") | move(0.46, -0.72, 0.32) | mat("rim", color=(0.92,0.44,0.12), metallic=0.72, roughness=0.30)
+
+tire_rl = cyl(0.32, 0.24, segs=18, axis="y") | move(-0.46, 0.72, 0.32) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_rl = cyl(0.186, 0.260, segs=14, axis="y") | move(-0.46, 0.72, 0.32) | mat("rim", color=(0.92,0.44,0.12), metallic=0.72, roughness=0.30)
+
+tire_rr = cyl(0.32, 0.24, segs=18, axis="y") | move(-0.46, -0.72, 0.32) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_rr = cyl(0.186, 0.260, segs=14, axis="y") | move(-0.46, -0.72, 0.32) | mat("rim", color=(0.92,0.44,0.12), metallic=0.72, roughness=0.30)

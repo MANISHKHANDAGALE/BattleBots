@@ -1,0 +1,41 @@
+# LOHAR BODY — Indian Blacksmith Welded Workshop Chassis (Sculta-Pipe CAD)
+# Material "primary_armor" is dynamically tinted by Garage Livery in Three.js!
+
+steel_mat = (0.42, 0.45, 0.50)
+gunmetal_mat = (0.20, 0.21, 0.24)
+hazard_mat = (0.95, 0.66, 0.12)
+chrome_mat = (0.80, 0.84, 0.88)
+amber_glow = (1.0, 0.72, 0.18)
+
+hull_pts = [
+  (-0.78, 0.22),
+  (0.78, 0.22),
+  (0.84, 0.58),
+  (0.58, 0.78),
+  (-0.62, 0.78),
+  (-0.84, 0.54)
+]
+hull = extrude2d(hull_pts, -0.60, 0.60, plane="xz")
+  | mat("primary_armor", color=steel_mat, metallic=0.66, roughness=0.38)
+
+# Side welded roll-cage bumper bars
+rail_l = box(1.48, 0.10, 0.16, at=(0.0, 0.64, 0.44))
+  | mat("hazard", color=hazard_mat, metallic=0.45, roughness=0.38)
+rail_r = rail_l | mirror("y")
+
+# Top bolted billet armor plate
+top_plate = box(1.06, 0.86, 0.10, at=(-0.04, 0.0, 0.80))
+  | mat("gunmetal", color=gunmetal_mat, metallic=0.76, roughness=0.36)
+
+# Dual angled chrome exhaust stacks
+stack_l = cyl(0.08, 0.52, segs=12, axis="z") | rot(0, -22, 0) | move(-0.64, 0.40, 0.88)
+  | mat("chrome", color=chrome_mat, metallic=0.90, roughness=0.20)
+stack_r = stack_l | mirror("y")
+
+# Front visor & glowing amber eyes
+visor = box(0.18, 0.70, 0.18, at=(0.78, 0.0, 0.54), rot=(0, 12, 0))
+  | mat("visor_bg", color=(0.04, 0.04, 0.05), metallic=0.2, roughness=0.6)
+eye_l = box(0.10, 0.20, 0.08, at=(0.84, 0.19, 0.55), rot=(-12, 10, -6))
+  | mat("eye_glow", color=amber_glow, emissive=amber_glow, roughness=0.14)
+eye_r = eye_l | mirror("y")
+

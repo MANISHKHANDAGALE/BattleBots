@@ -1,0 +1,61 @@
+# BAAGH BODY ONLY (modular — no wheels, no front plow, no top saw!)
+# Exports to packages/client/public/assets/models/baagh_body.glb
+# Material name "baagh_orange" is dynamically recolored by Garage Livery in Three.js!
+
+orange_mat = (0.90, 0.45, 0.14)
+gunmetal_mat = (0.20, 0.21, 0.23)
+dark_steel = (0.14, 0.15, 0.17)
+stripe_mat = (0.09, 0.09, 0.10)
+amber_glow = (1.0, 0.58, 0.08)
+
+hull_pts = [
+  (-0.82, 0.20),
+  (0.76, 0.20),
+  (0.84, 0.36),
+  (0.46, 0.72),
+  (-0.62, 0.74),
+  (-0.88, 0.52),
+  (-0.88, 0.30)
+]
+hull = extrude2d(hull_pts, -0.56, 0.56, plane="xz")
+  | mat("baagh_orange", color=orange_mat, metallic=0.38, roughness=0.40)
+
+frame_pts = [
+  (-0.80, 0.26),
+  (0.72, 0.26),
+  (0.80, 0.38),
+  (0.44, 0.75),
+  (-0.64, 0.76),
+  (-0.84, 0.54)
+]
+frame_l = extrude2d(frame_pts, 0.50, 0.60, plane="xz")
+  | mat("gunmetal", color=gunmetal_mat, metallic=0.72, roughness=0.38)
+frame_r = frame_l | mirror("y")
+
+saw_bay = box(0.86, 0.44, 0.20, at=(-0.05, 0.0, 0.66))
+  | mat("dark_steel", color=dark_steel, metallic=0.75, roughness=0.40)
+
+stripes_l = union([
+  box(0.06, 0.04, 0.26, at=(x, 0.565, 0.48), rot=(0, 22, 0))
+  for x in [-0.46, -0.28, -0.10, 0.08, 0.26]
+]) | mat("stripe", color=stripe_mat, metallic=0.25, roughness=0.55)
+stripes_r = stripes_l | mirror("y")
+
+brow = box(0.28, 0.64, 0.16, at=(0.64, 0.0, 0.58), rot=(0, 32, 0))
+  | mat("brow", color=gunmetal_mat, metallic=0.78, roughness=0.34)
+brow_nose = box(0.32, 0.28, 0.20, at=(0.74, 0.0, 0.46), rot=(0, 18, 0))
+  | mat("nose", color=dark_steel, metallic=0.78, roughness=0.36)
+visor_recess = box(0.14, 0.58, 0.14, at=(0.66, 0.0, 0.48), rot=(0, 22, 0))
+  | mat("visor_bg", color=(0.04, 0.04, 0.05), metallic=0.2, roughness=0.6)
+
+eye_l = box(0.10, 0.18, 0.07, at=(0.71, 0.18, 0.50), rot=(-16, 18, -10))
+  | mat("amber_eye", color=amber_glow, emissive=amber_glow, roughness=0.15)
+eye_r = eye_l | mirror("y")
+
+fender_l = box(0.62, 0.22, 0.26, at=(-0.44, 0.68, 0.44))
+  | mat("fender", color=gunmetal_mat, metallic=0.72, roughness=0.38)
+fender_r = fender_l | mirror("y")
+side_pod_l = box(0.56, 0.20, 0.28, at=(0.04, 0.64, 0.34))
+  | mat("baagh_orange", color=orange_mat, metallic=0.38, roughness=0.40)
+side_pod_r = side_pod_l | mirror("y")
+

@@ -1,0 +1,23 @@
+# MODULAR TREADED OFF-ROAD WHEEL (centered at origin, axle along Y)
+rubber_mat = (0.10, 0.10, 0.11)
+dark_steel = (0.14, 0.15, 0.17)
+gunmetal_mat = (0.22, 0.23, 0.26)
+orange_mat = (0.90, 0.45, 0.14)
+
+tire = cyl(0.32, 0.24, segs=24, axis="y")
+  | mat("tire", color=rubber_mat, metallic=0.05, roughness=0.88)
+
+def mk_tread(i) = box(0.08, 0.25, 0.07, at=(0.31 * cos(i * 2 * pi / 16), 0, 0.31 * sin(i * 2 * pi / 16)), rot=(0, -i * 360 / 16, 0))
+treads = union([mk_tread(i) for i in range(16)])
+  | mat("tread", color=rubber_mat, metallic=0.05, roughness=0.90)
+
+rim = cyl(0.19, 0.255, segs=20, axis="y")
+  | mat("rim", color=dark_steel, metallic=0.82, roughness=0.32)
+
+ring_l = torus(0.195, 0.018, segs=24, rings=10) | rot(90, 0, 0) | move(0, 0.125, 0)
+  | mat("rim_accent", color=orange_mat, metallic=0.45, roughness=0.35)
+ring_r = ring_l | mirror("y")
+
+hub = cyl(0.09, 0.28, segs=12, axis="y")
+  | mat("hub", color=gunmetal_mat, metallic=0.85, roughness=0.28)
+

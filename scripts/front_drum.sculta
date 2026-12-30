@@ -1,0 +1,16 @@
+# MODULAR FRONT DRUM SPINNER (Minotaur / Robowars inspired)
+chrome_mat = (0.78, 0.82, 0.86)
+dark_steel = (0.14, 0.15, 0.18)
+accent_mat = (0.95, 0.62, 0.14)
+
+drum = cyl(0.28, 1.18, segs=22, axis="y")
+  | mat("accent", color=accent_mat, metallic=0.68, roughness=0.28)
+
+def mk_cleat(i) = box(0.14, 1.12, 0.09, at=(0.28 * cos(i * 2 * pi / 6), 0, 0.28 * sin(i * 2 * pi / 6)), rot=(0, -i * 60, 0))
+cleats = union([mk_cleat(i) for i in range(6)])
+  | mat("cleats", color=chrome_mat, metallic=0.92, roughness=0.20)
+
+cap_l = cyl(0.30, 0.09, segs=20, axis="y") | move(0, 0.62, 0)
+  | mat("endcap", color=dark_steel, metallic=0.80, roughness=0.34)
+cap_r = cap_l | mirror("y")
+

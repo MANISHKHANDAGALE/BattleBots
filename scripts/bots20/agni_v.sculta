@@ -1,0 +1,21 @@
+# BloodSport-inspired round armored thermal overhead bar spinner!
+base = cyl(0.86, 0.42, segs=16, axis="z") | move(0,0,0.36) | mat("p", color=(0.88,0.18,0.16), metallic=0.58, roughness=0.30)
+cap = cone(0.84, 0.42, 0.28, segs=16) | move(0,0,0.57) | mat("d", color=(0.16,0.16,0.18), metallic=0.78, roughness=0.34)
+bar = box(2.58, 0.32, 0.12, at=(0,0,0.88)) | mat("c", color=(0.84,0.86,0.90), metallic=0.92, roughness=0.18)
+
+visor = box(0.16, 0.45, 0.14, at=(0.79, 0, 0.44)) | mat("visor", color=(0.04,0.04,0.05), metallic=0.2, roughness=0.6)
+eye_l = box(0.10, 0.16, 0.07, at=(0.84, 0.16, 0.44), rot=(-16, 12, -8)) | mat("eye", color=(1.0,0.35,0.10), emissive=(1.0,0.35,0.10), roughness=0.15)
+eye_r = eye_l | mirror("y")
+
+
+tire_fl = cyl(0.26, 0.22, segs=18, axis="y") | move(0.42, 0.66, 0.26) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_fl = cyl(0.151, 0.240, segs=14, axis="y") | move(0.42, 0.66, 0.26) | mat("rim", color=(0.88,0.18,0.16), metallic=0.72, roughness=0.30)
+
+tire_fr = cyl(0.26, 0.22, segs=18, axis="y") | move(0.42, -0.66, 0.26) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_fr = cyl(0.151, 0.240, segs=14, axis="y") | move(0.42, -0.66, 0.26) | mat("rim", color=(0.88,0.18,0.16), metallic=0.72, roughness=0.30)
+
+tire_rl = cyl(0.26, 0.22, segs=18, axis="y") | move(-0.42, 0.66, 0.26) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_rl = cyl(0.151, 0.240, segs=14, axis="y") | move(-0.42, 0.66, 0.26) | mat("rim", color=(0.88,0.18,0.16), metallic=0.72, roughness=0.30)
+
+tire_rr = cyl(0.26, 0.22, segs=18, axis="y") | move(-0.42, -0.66, 0.26) | mat("tire", color=(0.10,0.10,0.11), metallic=0.05, roughness=0.90)
+rim_rr = cyl(0.151, 0.240, segs=14, axis="y") | move(-0.42, -0.66, 0.26) | mat("rim", color=(0.88,0.18,0.16), metallic=0.72, roughness=0.30)

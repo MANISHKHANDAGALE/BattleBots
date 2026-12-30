@@ -1,0 +1,16 @@
+# MODULAR UPPER CIRCULAR SAW BLADE (centered at origin so Three.js spins it!)
+brushed_steel = (0.64, 0.66, 0.69)
+dark_steel = (0.14, 0.15, 0.17)
+orange_mat = (0.90, 0.45, 0.14)
+
+blade = gear(20, m=0.042, h=0.06, bore=0.14)
+  | rot(90, 0, 0)
+  | mat("saw_blade", color=brushed_steel, metallic=0.92, roughness=0.20)
+
+hub = cyl(0.16, 0.11, segs=20, axis="y")
+  | mat("saw_hub", color=dark_steel, metallic=0.85, roughness=0.30)
+
+ring = torus(0.15, 0.018, segs=20, rings=8) | rot(90, 0, 0) | move(0, 0.055, 0)
+  | mat("saw_ring", color=orange_mat, metallic=0.5, roughness=0.32)
+ring_r = ring | mirror("y")
+
