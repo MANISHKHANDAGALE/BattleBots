@@ -1,4 +1,4 @@
-name: Deploy Jugaad Wars to GitHub Pages
+name: Deploy BattleBots to GitHub Pages
 
 on:
   push:
@@ -38,3 +38,4 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+

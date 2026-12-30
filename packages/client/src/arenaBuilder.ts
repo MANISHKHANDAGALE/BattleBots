@@ -319,7 +319,7 @@ function makeArenaDeckTexture(arenaId: ArenaId): THREE.CanvasTexture {
   ctx.font = "bold 46px sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText("JUGAAD", half, half - 22);
+  ctx.fillText("BATTLEBOTS", half, half - 22);
   ctx.fillStyle = "rgba(255,255,255,0.24)";
   ctx.font = "bold 22px sans-serif";
   ctx.fillText(theme.label, half, half + 24);
@@ -485,7 +485,7 @@ function makeBannerTexture(arenaId: ArenaId): THREE.CanvasTexture {
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#ffb830";
   ctx.fillText(
-    `★  JUGAAD LEAGUE  •  ${theme.label}  •  ROBOWARS  ★`,
+    `★  BATTLEBOTS LEAGUE  •  ${theme.label}  •  ROBOWARS  ★`,
     512,
     66
   );

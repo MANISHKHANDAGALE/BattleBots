@@ -14,7 +14,7 @@ app.use(cors());
 app.use(express.json());
 
 app.get("/health", (_req, res) => {
-  res.json({ ok: true, service: "jugaad-wars-server", timestamp: new Date().toISOString() });
+  res.json({ ok: true, service: "battlebots-server", timestamp: new Date().toISOString() });
 });
 
 app.get("/api/daily-challenge", (_req, res) => {
@@ -45,6 +45,6 @@ const gameServer = new Server({
 gameServer.define("arena", JugaadArenaRoom).filterBy(["mode", "inviteCode"]);
 
 httpServer.listen(PORT, () => {
-  console.log(`[jugaad-wars] Colyseus server listening on ws://localhost:${PORT}`);
-  console.log(`[jugaad-wars] Daily challenge API: http://localhost:${PORT}/api/daily-challenge`);
+  console.log(`[battlebots] Colyseus server listening on ws://localhost:${PORT}`);
+  console.log(`[battlebots] Daily challenge API: http://localhost:${PORT}/api/daily-challenge`);
 });

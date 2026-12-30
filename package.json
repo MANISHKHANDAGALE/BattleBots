@@ -2,7 +2,7 @@
   "name": "jugaad-wars",
   "private": true,
   "version": "0.1.0",
-  "description": "JUGAAD WARS: Bot Fight Arena — browser multiplayer robot combat MVP (CrazyGames & online challenge ready)",
+  "description": "BattleBots: Bot Fight Arena — browser multiplayer robot combat MVP (CrazyGames & online challenge ready)",
   "workspaces": [
     "packages/shared",
     "packages/client",
