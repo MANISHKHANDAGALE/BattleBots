@@ -1,5 +1,5 @@
 import { AI_PRESETS, BOT_ROSTER_MAP, UPPER_PARTS, computeStats } from "./catalog.js";
-import { ARENA_LIST, DEFAULT_REMOTE_CONFIG } from "./config.js";
+import { ARENA_LIST, DEFAULT_REMOTE_CONFIG, getArenaShape, sampleArenaSDF } from "./config.js";
 import type {
   ArenaId,
   BotInput,
@@ -130,13 +130,40 @@ function createArenaPillars(arenaId: ArenaId = "mumbai_dockyard") {
   });
 }
 
-function createScrapCrates(isTraining = false) {
+function createScrapCrates(isTraining = false, arenaId: ArenaId = "mumbai_dockyard") {
   if (isTraining) {
     return [
       { id: "crate_0", x: -8.5, z: -6.5, radius: 0.85, alive: true, respawnTimer: 0, reward: "charge" as const },
       { id: "crate_1", x: -8.5, z: 6.5, radius: 0.85, alive: true, respawnTimer: 0, reward: "hp" as const },
       { id: "crate_2", x: -12.0, z: 0, radius: 0.85, alive: true, respawnTimer: 0, reward: "mystery" as const },
       { id: "crate_3", x: 11.5, z: 6.5, radius: 0.85, alive: true, respawnTimer: 0, reward: "mystery" as const },
+    ];
+  }
+  if (arenaId === "mumbai_dockyard") {
+    // Linear barge duel lanes
+    return [
+      { id: "crate_0", x: -14.0, z: -7.5, radius: 0.85, alive: true, respawnTimer: 0, reward: "charge" as const },
+      { id: "crate_1", x: 14.0, z: 7.5, radius: 0.85, alive: true, respawnTimer: 0, reward: "hp" as const },
+      { id: "crate_2", x: -14.0, z: 7.5, radius: 0.85, alive: true, respawnTimer: 0, reward: "mystery" as const },
+      { id: "crate_3", x: 14.0, z: -7.5, radius: 0.85, alive: true, respawnTimer: 0, reward: "mystery" as const },
+    ];
+  }
+  if (arenaId === "ladakh_glacier") {
+    // Wide oval high-speed ends
+    return [
+      { id: "crate_0", x: -16.5, z: 0, radius: 0.85, alive: true, respawnTimer: 0, reward: "mystery" as const },
+      { id: "crate_1", x: 16.5, z: 0, radius: 0.85, alive: true, respawnTimer: 0, reward: "mystery" as const },
+      { id: "crate_2", x: 0, z: -9.5, radius: 0.85, alive: true, respawnTimer: 0, reward: "charge" as const },
+      { id: "crate_3", x: 0, z: 9.5, radius: 0.85, alive: true, respawnTimer: 0, reward: "hp" as const },
+    ];
+  }
+  if (arenaId === "thar_scraplands") {
+    // Staggered scrap ambush pockets
+    return [
+      { id: "crate_0", x: -9.5, z: -9.0, radius: 0.85, alive: true, respawnTimer: 0, reward: "mystery" as const },
+      { id: "crate_1", x: 9.5, z: -9.0, radius: 0.85, alive: true, respawnTimer: 0, reward: "charge" as const },
+      { id: "crate_2", x: -9.5, z: 9.0, radius: 0.85, alive: true, respawnTimer: 0, reward: "hp" as const },
+      { id: "crate_3", x: 9.5, z: 9.0, radius: 0.85, alive: true, respawnTimer: 0, reward: "mystery" as const },
     ];
   }
   return [
@@ -147,7 +174,51 @@ function createScrapCrates(isTraining = false) {
   ];
 }
 
-function createBoostStrips() {
+function createBoostStrips(arenaId: ArenaId = "mumbai_dockyard") {
+  if (arenaId === "mumbai_dockyard") {
+    // Parallel dockyard drag strips!
+    return [
+      { id: "boost_0", x: 0, z: -8.5, angle: 0, radius: 2.1 },
+      { id: "boost_1", x: 0, z: 8.5, angle: Math.PI, radius: 2.1 },
+      { id: "boost_2", x: -12.5, z: 0, angle: 0, radius: 2.1 },
+      { id: "boost_3", x: 12.5, z: 0, angle: Math.PI, radius: 2.1 },
+    ];
+  }
+  if (arenaId === "ladakh_glacier") {
+    // Oval speedway sweeping lanes
+    return [
+      { id: "boost_0", x: -6.5, z: -10.2, angle: 0, radius: 2.1 },
+      { id: "boost_1", x: 6.5, z: 10.2, angle: Math.PI, radius: 2.1 },
+      { id: "boost_2", x: 15.5, z: 0, angle: Math.PI / 2, radius: 2.1 },
+      { id: "boost_3", x: -15.5, z: 0, angle: -Math.PI / 2, radius: 2.1 },
+    ];
+  }
+  if (arenaId === "hyderabad_neon") {
+    // Diagonal slingshots aimed at center overcharge pad!
+    return [0, 1, 2, 3].map((i) => {
+      const a = (i * Math.PI) / 2 + Math.PI / 4;
+      return {
+        id: `boost_${i}`,
+        x: Math.cos(a) * 11.4,
+        z: Math.sin(a) * 11.4,
+        angle: a + Math.PI,
+        radius: 2.1,
+      };
+    });
+  }
+  if (arenaId === "varanasi_ghat") {
+    // Diamond corner boost launches
+    return [0, 1, 2, 3].map((i) => {
+      const a = (i * Math.PI) / 2;
+      return {
+        id: `boost_${i}`,
+        x: Math.cos(a) * 14.5,
+        z: Math.sin(a) * 14.5,
+        angle: a + Math.PI,
+        radius: 2.1,
+      };
+    });
+  }
   const r = 12.6;
   return [0, 1, 2, 3].map((i) => {
     const a = (i * Math.PI) / 2;
@@ -200,9 +271,9 @@ export function createTrainingState(playerLoadout: BotLoadout, arenaId: ArenaId 
     nextPadId: 3,
     nextMineId: 1,
     pillars: createArenaPillars(arenaId),
-    crates: createScrapCrates(true),
+    crates: createScrapCrates(true, arenaId),
     mines: [],
-    boostStrips: createBoostStrips(),
+    boostStrips: createBoostStrips(arenaId),
     crane: { active: false, x: 0, z: 0, radius: 2.3, timer: 0, maxTimer: 2.4, cooldown: 999 },
     launchTimer: 0,
     launchNeedle: 0.5,
@@ -236,9 +307,9 @@ export function createMatchState(playerLoadout: BotLoadout, playerName = "YOU", 
     nextPadId: 2,
     nextMineId: 1,
     pillars: createArenaPillars(arenaId),
-    crates: createScrapCrates(false),
+    crates: createScrapCrates(false, arenaId),
     mines: [],
-    boostStrips: createBoostStrips(),
+    boostStrips: createBoostStrips(arenaId),
     crane: {
       active: false,
       x: 0,
@@ -339,11 +410,12 @@ export function computeAiInput(bot: BotState, state: SimulationState, cfg: Remot
     }
   }
 
-  // Danger avoidance: crane slam or enclosed stadium wall
-    const rFromCenter = Math.hypot(bot.x, bot.z);
-    if (rFromCenter > cfg.arenaRadius * 0.84) {
-    input.moveX -= (bot.x / Math.max(0.01, rFromCenter)) * 1.4;
-    input.moveZ -= (bot.z / Math.max(0.01, rFromCenter)) * 1.4;
+  // Danger avoidance: crane slam or exact SDF stadium wall (slides cleanly out of corners!)
+  const wallSdf = sampleArenaSDF(bot.x, bot.z, getArenaShape(state.arenaId));
+  if (wallSdf.dist > -3.8) {
+    const push = Math.min(1.6, (wallSdf.dist + 3.8) * 0.55);
+    input.moveX -= wallSdf.nx * push;
+    input.moveZ -= wallSdf.nz * push;
   }
 
   if (state.crane.active && state.crane.timer < 1.35) {
@@ -1359,14 +1431,15 @@ export function stepSimulation(
     bot.x += bot.vx * dt;
     bot.z += bot.vz * dt;
 
-    // === ENCLOSED STADIUM WALL BOUNCE (NO RING-OUT — play till destroyed!) ===
-    const newR = Math.hypot(bot.x, bot.z);
-    const maxWallR = cfg.arenaRadius - bot.radius;
-    if (newR > maxWallR && newR > 0.001) {
-      const nx = bot.x / newR;
-      const nz = bot.z / newR;
-      bot.x = nx * maxWallR;
-      bot.z = nz * maxWallR;
+    // === SDF-BASED ENCLOSED STADIUM WALL BOUNCE (UNIQUE PER-STADIUM SHAPES!) ===
+    const arenaShape = getArenaShape(state.arenaId);
+    const sdf = sampleArenaSDF(bot.x, bot.z, arenaShape);
+    if (sdf.dist > -bot.radius) {
+      const push = sdf.dist + bot.radius;
+      const nx = sdf.nx;
+      const nz = sdf.nz;
+      bot.x -= nx * push;
+      bot.z -= nz * push;
       const vn = bot.vx * nx + bot.vz * nz;
       if (vn > 0) {
         const wallSpeed = vn;
@@ -1727,8 +1800,8 @@ export function stepSimulation(
       }
     }
 
-    // 3. Solid Enclosed Stadium Glass Wall collision!
-    if (!hit && Math.hypot(p.x, p.z) >= cfg.arenaRadius - 0.2) {
+    // 3. Solid Enclosed Stadium Wall collision using exact Arena SDF!
+    if (!hit && sampleArenaSDF(p.x, p.z, getArenaShape(state.arenaId)).dist >= -0.2) {
       events.push({ type: "sparks", x: p.x, y: 0.75, z: p.z, color: p.color, count: 8, speed: 5.5 });
       hit = true;
     }

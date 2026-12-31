@@ -4,6 +4,8 @@ import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { loadGlbPart } from "./glbLoader.js";
 import {
   DEFAULT_REMOTE_CONFIG,
+  getArenaOutlinePoints,
+  getArenaShape,
   type ArenaId,
   type BoostStripState,
   type BumperPillar,
@@ -549,12 +551,39 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
   const isThar = arenaId === "thar_scraplands";
   const group = new THREE.Group();
   const r = DEFAULT_REMOTE_CONFIG.arenaRadius;
+  const arenaShape = getArenaShape(arenaId);
+  const outlinePts = getArenaOutlinePoints(arenaShape, 48);
 
   group.add(makeSkyDome(arenaId));
 
-  // === MAIN PLAYABLE ARENA DECK (Procedural fBM Normal Map + Roughness + Bump + Soft Shadows!) ===
+  // === MAIN PLAYABLE ARENA DECK — TRUE PER-STADIUM SHAPE EXTRUDED FROM SDF ===
+  const deckShape = new THREE.Shape();
+  outlinePts.forEach(([px, pz], idx) => {
+    // Note: Shape is in (x, -z) because rotateX(-Math.PI/2) maps +Y_shape -> -Z_world!
+    if (idx === 0) deckShape.moveTo(px, -pz);
+    else deckShape.lineTo(px, -pz);
+  });
+  deckShape.closePath();
+
+  const deckGeo = new THREE.ExtrudeGeometry(deckShape, {
+    depth: 1.9,
+    bevelEnabled: true,
+    bevelThickness: 0.12,
+    bevelSize: 0.35,
+    bevelSegments: 2,
+  });
+  deckGeo.rotateX(-Math.PI / 2);
+  // Normalize planar UVs across [-26, 26] so procedural deck textures scale identically on every shape!
+  const deckPosAttr = deckGeo.attributes.position as THREE.BufferAttribute;
+  const uvArr = new Float32Array(deckPosAttr.count * 2);
+  for (let i = 0; i < deckPosAttr.count; i++) {
+    uvArr[i * 2] = deckPosAttr.getX(i) / 48 + 0.5;
+    uvArr[i * 2 + 1] = deckPosAttr.getZ(i) / 48 + 0.5;
+  }
+  deckGeo.setAttribute("uv", new THREE.BufferAttribute(uvArr, 2));
+
   const deck = new THREE.Mesh(
-    new THREE.CylinderGeometry(r + 0.5, r + 1.4, 2.0, 64),
+    deckGeo,
     new THREE.MeshStandardMaterial({
       map: makeArenaDeckTexture(arenaId),
       normalMap: makeArenaNormalMap(arenaId),
@@ -568,13 +597,13 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
       opacity: arenaId === "hyderabad_neon" || arenaId === "ladakh_glacier" ? 0.88 : 1.0,
     })
   );
-  deck.position.y = -1.0;
+  deck.position.y = -2.02;
   deck.receiveShadow = true;
   group.add(deck);
 
-  // Subtle Planar Floor Reflection on sleek cyber slate & ice arenas (256x256 for high FPS!)
+  // Subtle Planar Floor Reflection on sleek cyber slate & ice arenas (shape-matched!)
   if (arenaId === "hyderabad_neon" || arenaId === "ladakh_glacier") {
-    const mirror = new Reflector(new THREE.CircleGeometry(r - 0.5, 48), {
+    const mirror = new Reflector(new THREE.ShapeGeometry(deckShape), {
       clipBias: 0.005,
       textureWidth: 256,
       textureHeight: 256,
@@ -644,17 +673,18 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
   pit.position.y = -4.2;
   group.add(pit);
 
-  // Glowing rim hazard bollards
+  // Glowing rim hazard bollards (placed along the exact arena outline!)
   const bollardMat = new THREE.MeshStandardMaterial({ color: isThar ? 0xff7b3a : 0xffb830, roughness: 0.35, metalness: 0.45 });
   const beaconMat = new THREE.MeshBasicMaterial({ color: isThar ? 0xffdd57 : 0x00e5ff });
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
+  const bStride = outlinePts.length <= 12 ? 1 : Math.max(1, Math.floor(outlinePts.length / 16));
+  for (let i = 0; i < outlinePts.length; i += bStride) {
+    const [bx, bz] = outlinePts[i];
     const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.58, 8), bollardMat);
-    bollard.position.set(Math.cos(a) * (r + 0.16), 0.18, Math.sin(a) * (r + 0.16));
+    bollard.position.set(bx, 0.18, bz);
     group.add(bollard);
-    if (i % 2 === 0) {
+    if ((i / bStride) % 2 === 0) {
       const cap = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), beaconMat);
-      cap.position.set(Math.cos(a) * (r + 0.16), 0.54, Math.sin(a) * (r + 0.16));
+      cap.position.set(bx, 0.54, bz);
       group.add(cap);
     }
   }
@@ -756,57 +786,139 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
     group.add(arch);
   }
 
-  // === FULL 360° ENCLOSED BATTLEBOX PERIMETER WALL (NO RING-OUT!) ===
+  // === SHAPE-MATCHED 360° ENCLOSED BATTLEBOX PERIMETER WALL (1:1 with SDF!) ===
+  const wallGlassCol =
+    arenaId === "hyderabad_neon" ? 0x38d9f5
+    : arenaId === "ladakh_glacier" ? 0xa5f3fc
+    : arenaId === "varanasi_ghat" ? 0xffd166
+    : arenaId === "sundarbans_mud" ? 0x86efac
+    : arenaId === "jaipur_stepwell" ? 0xf5c396
+    : isThar ? 0xffd6a5 : 0x72efdd;
+  const wallBaseCol =
+    arenaId === "jaipur_stepwell" ? 0x8c5636
+    : arenaId === "varanasi_ghat" ? 0x7c4a2b
+    : arenaId === "sundarbans_mud" ? 0x3f2e21
+    : arenaId === "ladakh_glacier" ? 0x4b7796
+    : isThar ? 0x4b2a19 : 0x161f2e;
+  const wallNeonCol =
+    arenaId === "hyderabad_neon" ? 0xc77dff
+    : arenaId === "ladakh_glacier" ? 0x7ce8ff
+    : arenaId === "varanasi_ghat" ? 0xffd166
+    : arenaId === "sundarbans_mud" ? 0x4ade80
+    : arenaId === "jaipur_stepwell" ? 0xffa94d
+    : isThar ? 0xff8a3d : 0x22eeff;
+
   const wallGlassMat = new THREE.MeshBasicMaterial({
-    color: isThar ? 0xffd6a5 : 0x72efdd,
+    color: wallGlassCol,
     transparent: true,
-    opacity: 0.18,
+    opacity: arenaId === "jaipur_stepwell" || arenaId === "thar_scraplands" ? 0.14 : 0.2,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
-  const wallBase = new THREE.Mesh(
-    new THREE.CylinderGeometry(r + 0.15, r + 0.15, 0.9, 64, 1, true),
-    new THREE.MeshStandardMaterial({ color: isThar ? 0x3b2316 : 0x161f2e, metalness: 0.65, roughness: 0.35, side: THREE.DoubleSide })
-  );
-  wallBase.position.y = 0.45;
-  group.add(wallBase);
+  const wallBaseMat = new THREE.MeshStandardMaterial({
+    color: wallBaseCol,
+    metalness: arenaId === "jaipur_stepwell" || arenaId === "sundarbans_mud" || arenaId === "varanasi_ghat" ? 0.18 : 0.65,
+    roughness: arenaId === "jaipur_stepwell" || arenaId === "sundarbans_mud" ? 0.82 : 0.35,
+  });
+  const wallNeonMat = new THREE.MeshBasicMaterial({ color: wallNeonCol, toneMapped: false });
+  const frameMat = new THREE.MeshStandardMaterial({ color: wallBaseCol, metalness: 0.62, roughness: 0.38 });
 
-  const wallGlass = new THREE.Mesh(
-    new THREE.CylinderGeometry(r + 0.15, r + 0.15, 2.4, 64, 1, true),
-    wallGlassMat
-  );
-  wallGlass.position.y = 2.1;
-  group.add(wallGlass);
+  const baseH = arenaId === "jaipur_stepwell" ? 1.55 : arenaId === "thar_scraplands" ? 1.35 : 0.95;
+  const glassH = arenaId === "hyderabad_neon" ? 2.6 : 2.1;
+  const totalWallH = baseH + glassH;
 
-  // Glowing top bumper neon ring capping the enclosed stadium wall (triggers selective bloom!)
-  const topNeon = new THREE.Mesh(
-    new THREE.TorusGeometry(r + 0.15, 0.18, 8, 64).rotateX(Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: isThar ? 0xffb347 : 0x22eeff, toneMapped: false })
-  );
-  topNeon.position.y = 3.32;
-  group.add(topNeon);
+  for (let i = 0; i < outlinePts.length; i++) {
+    const [x1, z1] = outlinePts[i];
+    const [x2, z2] = outlinePts[(i + 1) % outlinePts.length];
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const segLen = Math.hypot(dx, dz);
+    if (segLen < 0.05) continue;
+    const mx = (x1 + x2) * 0.5;
+    const mz = (z1 + z2) * 0.5;
+    const ang = Math.atan2(dz, dx);
 
-  // Heavy steel stanchion posts around the enclosed perimeter
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x222a38, metalness: 0.65, roughness: 0.35 });
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.36, 3.6, 0.36), frameMat);
-    post.position.set(Math.cos(a) * (r + 0.25), 1.8, Math.sin(a) * (r + 0.25));
-    post.rotation.y = -a;
-    group.add(post);
+    const bSeg = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.14, baseH, 0.36), wallBaseMat);
+    bSeg.position.set(mx, baseH * 0.5, mz);
+    bSeg.rotation.y = -ang;
+    bSeg.receiveShadow = true;
+    group.add(bSeg);
+
+    const gSeg = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.06, glassH, 0.08), wallGlassMat);
+    gSeg.position.set(mx, baseH + glassH * 0.5, mz);
+    gSeg.rotation.y = -ang;
+    group.add(gSeg);
+
+    const nSeg = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.16, 0.2, 0.28), wallNeonMat);
+    nSeg.position.set(mx, totalWallH, mz);
+    nSeg.rotation.y = -ang;
+    group.add(nSeg);
+
+    // Place vertical stanchion posts on polygon corners or evenly along curved edges
+    const stride = outlinePts.length <= 12 ? 1 : Math.max(1, Math.floor(outlinePts.length / 16));
+    if (i % stride === 0) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.42, totalWallH + 0.45, 0.42), frameMat);
+      post.position.set(x1, (totalWallH + 0.45) * 0.5, z1);
+      post.rotation.y = -ang;
+      group.add(post);
+    }
   }
 
-  // === GIANT FLOATING OVERHEAD STADIUM JUMBOTRON RING ===
+  // === UNIQUE PER-ARENA OVERHEAD FRAMING RIG ===
   const jumboMat = new THREE.MeshBasicMaterial({ map: bannerTex, side: THREE.DoubleSide });
-  const jumbo = new THREE.Mesh(new THREE.CylinderGeometry(8.2, 8.2, 2.2, 36, 1, true), jumboMat);
-  jumbo.position.y = 18.8;
-  group.add(jumbo);
-  const jumboRim = new THREE.Mesh(
-    new THREE.TorusGeometry(8.25, 0.22, 8, 36).rotateX(Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: isThar ? 0xff9f1c : 0xffb830 })
-  );
-  jumboRim.position.y = 17.7;
-  group.add(jumboRim);
+  if (arenaId === "mumbai_dockyard") {
+    // Parallel steel gantry crane bridges spanning lengthwise above the container barge!
+    const gantryMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.72, roughness: 0.34 });
+    for (const zOff of [-11.5, 11.5]) {
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(46, 1.4, 1.4), gantryMat);
+      beam.position.set(0, 17.5, zOff);
+      group.add(beam);
+    }
+  } else if (arenaId === "hyderabad_neon") {
+    // Diagonal X-truss neon esports bridge overhead!
+    const xMat = new THREE.MeshBasicMaterial({ color: 0xc77dff, toneMapped: false });
+    for (const rot of [Math.PI / 4, -Math.PI / 4]) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(36, 0.48, 0.65), xMat);
+      bar.position.set(0, 17.2, 0);
+      bar.rotation.y = rot;
+      group.add(bar);
+    }
+    const jumbo = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 6.8, 2.0, 8, 1, true), jumboMat);
+    jumbo.position.y = 18.8;
+    group.add(jumbo);
+  } else if (arenaId === "varanasi_ghat") {
+    // Ceremonial sandstone arch + hanging brass bell canopy!
+    const archMat = new THREE.MeshStandardMaterial({ color: 0xc98a52, roughness: 0.72 });
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(15.5, 0.75, 8, 24, Math.PI), archMat);
+    arch.position.set(0, 2.0, 0);
+    arch.rotation.y = Math.PI / 4;
+    group.add(arch);
+  } else if (arenaId === "jaipur_stepwell") {
+    // Square sandstone baori jumbotron canopy!
+    const jumbo = new THREE.Mesh(new THREE.CylinderGeometry(8.0, 8.0, 2.0, 4, 1, true), jumboMat);
+    jumbo.position.y = 18.8;
+    jumbo.rotation.y = Math.PI / 4;
+    group.add(jumbo);
+  } else if (arenaId === "ladakh_glacier") {
+    // Sleek open-sky aurora feel — subtle high-span twin ice cable arches
+    const cableMat = new THREE.MeshBasicMaterial({ color: 0x7ce8ff, transparent: true, opacity: 0.65 });
+    for (const xOff of [-10, 10]) {
+      const arc = new THREE.Mesh(new THREE.TorusGeometry(16, 0.16, 6, 28, Math.PI), cableMat);
+      arc.position.set(xOff, 1.5, 0);
+      arc.rotation.y = Math.PI / 2;
+      group.add(arc);
+    }
+  } else if (arenaId !== "thar_scraplands") {
+    const jumbo = new THREE.Mesh(new THREE.CylinderGeometry(8.2, 8.2, 2.2, 36, 1, true), jumboMat);
+    jumbo.position.y = 18.8;
+    group.add(jumbo);
+    const jumboRim = new THREE.Mesh(
+      new THREE.TorusGeometry(8.25, 0.22, 8, 36).rotateX(Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffb830 })
+    );
+    jumboRim.position.y = 17.7;
+    group.add(jumboRim);
+  }
 
   // === DISTINCT IN-ARENA TERRAIN & FLOOR PROPS (immediately visible during battle!) ===
   if (arenaId === "mumbai_dockyard") {
@@ -1126,26 +1238,38 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
     });
   }
 
-  // === PHASE 1: BATTLEBOX KICKPLATE PERIMETER (16 bays + 4 corner ricochet bumpers) ===
-  const bayCount = 16;
-  const bayR = DEFAULT_REMOTE_CONFIG.arenaRadius + 0.52;
-  for (let i = 0; i < bayCount; i++) {
-    const a = (i / bayCount) * Math.PI * 2;
-    loadGlbPart("arena/arena_wall_bay", { __accent: arenaTheme.hazardColor }, (bay) => {
-      bay.position.set(Math.cos(a) * bayR, 0, Math.sin(a) * bayR);
-      bay.rotation.y = -a;
-      bay.scale.set(1.0, 1.0, 1.52);
-      group.add(bay);
-    });
-  }
-  const cornerR = DEFAULT_REMOTE_CONFIG.arenaRadius - 0.15;
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-    loadGlbPart("arena/arena_corner_bumper", { __accent: arenaTheme.hazardColor }, (bumper) => {
-      bumper.position.set(Math.cos(a) * cornerR, 0, Math.sin(a) * cornerR);
-      bumper.rotation.y = -a;
-      group.add(bumper);
-    });
+  // === PHASE 1: BATTLEBOX KICKPLATE PERIMETER (snapped strictly to circle arenas; non-circles use exact SDF walls above!) ===
+  if (arenaShape.kind === "circle") {
+    const bayCount = 16;
+    const bayR = DEFAULT_REMOTE_CONFIG.arenaRadius + 0.52;
+    for (let i = 0; i < bayCount; i++) {
+      const a = (i / bayCount) * Math.PI * 2;
+      loadGlbPart("arena/arena_wall_bay", { __accent: arenaTheme.hazardColor }, (bay) => {
+        bay.position.set(Math.cos(a) * bayR, 0, Math.sin(a) * bayR);
+        bay.rotation.y = -a;
+        bay.scale.set(1.0, 1.0, 1.52);
+        group.add(bay);
+      });
+    }
+    const cornerR = DEFAULT_REMOTE_CONFIG.arenaRadius - 0.15;
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      loadGlbPart("arena/arena_corner_bumper", { __accent: arenaTheme.hazardColor }, (bumper) => {
+        bumper.position.set(Math.cos(a) * cornerR, 0, Math.sin(a) * cornerR);
+        bumper.rotation.y = -a;
+        group.add(bumper);
+      });
+    }
+  } else if (arenaShape.kind === "polygon") {
+    for (let i = 0; i < outlinePts.length; i++) {
+      const [cx, cz] = outlinePts[i];
+      const ang = Math.atan2(cz, cx);
+      loadGlbPart("arena/arena_corner_bumper", { __accent: arenaTheme.hazardColor }, (bumper) => {
+        bumper.position.set(cx * 0.96, 0, cz * 0.96);
+        bumper.rotation.y = -ang;
+        group.add(bumper);
+      });
+    }
   }
 
   // === PHASE 2A: 4 COLOR-CODED STARTING SQUARES (flush polygonOffset decals) ===

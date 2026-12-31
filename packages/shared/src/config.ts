@@ -1,22 +1,192 @@
 import type { ArenaId, RemoteConfig } from "./types.js";
 
+export type ArenaShape =
+  | { kind: "circle"; radius: number }
+  | { kind: "chamfer_rect"; hx: number; hz: number; chamfer: number }
+  | { kind: "polygon"; sides: number; radius: number; rot: number }
+  | { kind: "stadium"; straightHalf: number; radius: number };
+
 export interface ArenaMeta {
   id: ArenaId;
   name: string;
   short: string;
   terrain: string;
   frictionMult: number;
+  shape: ArenaShape;
 }
 
 export const ARENA_LIST: ArenaMeta[] = [
-  { id: "mumbai_dockyard", name: "MUMBAI DOCKYARD", short: "MUMBAI", terrain: "Steel Deck", frictionMult: 1.0 },
-  { id: "thar_scraplands", name: "THAR SCRAPLANDS", short: "THAR", terrain: "Desert Sand", frictionMult: 0.92 },
-  { id: "jaipur_stepwell", name: "JAIPUR STEPWELL", short: "JAIPUR", terrain: "Carved Sandstone", frictionMult: 1.04 },
-  { id: "hyderabad_neon", name: "HYDERABAD NEON", short: "HYD NEON", terrain: "Cyber Slate", frictionMult: 1.08 },
-  { id: "ladakh_glacier", name: "LADAKH GLACIER", short: "LADAKH", terrain: "Glacial Ice", frictionMult: 0.72 },
-  { id: "sundarbans_mud", name: "SUNDARBANS MUD", short: "SUNDAR", terrain: "Wet Jungle Mud", frictionMult: 1.18 },
-  { id: "varanasi_ghat", name: "VARANASI GHAT", short: "VARANASI", terrain: "Festival Stone", frictionMult: 1.0 },
+  {
+    id: "mumbai_dockyard",
+    name: "MUMBAI DOCKYARD",
+    short: "MUMBAI",
+    terrain: "Steel Barge Rect",
+    frictionMult: 1.0,
+    shape: { kind: "chamfer_rect", hx: 24.0, hz: 16.0, chamfer: 3.5 },
+  },
+  {
+    id: "thar_scraplands",
+    name: "THAR SCRAPLANDS",
+    short: "THAR",
+    terrain: "Scrap Hex Pit",
+    frictionMult: 0.92,
+    shape: { kind: "polygon", sides: 6, radius: 22.8, rot: 0 },
+  },
+  {
+    id: "jaipur_stepwell",
+    name: "JAIPUR STEPWELL",
+    short: "JAIPUR",
+    terrain: "Baori Square",
+    frictionMult: 1.04,
+    shape: { kind: "chamfer_rect", hx: 19.5, hz: 19.5, chamfer: 1.6 },
+  },
+  {
+    id: "hyderabad_neon",
+    name: "HYDERABAD NEON",
+    short: "HYD NEON",
+    terrain: "Cyber Octagon",
+    frictionMult: 1.08,
+    shape: { kind: "polygon", sides: 8, radius: 21.8, rot: Math.PI / 8 },
+  },
+  {
+    id: "ladakh_glacier",
+    name: "LADAKH GLACIER",
+    short: "LADAKH",
+    terrain: "Glacial Oval",
+    frictionMult: 0.72,
+    shape: { kind: "stadium", straightHalf: 8.5, radius: 15.5 },
+  },
+  {
+    id: "sundarbans_mud",
+    name: "SUNDARBANS MUD",
+    short: "SUNDAR",
+    terrain: "Island Circle",
+    frictionMult: 1.18,
+    shape: { kind: "circle", radius: 23.0 },
+  },
+  {
+    id: "varanasi_ghat",
+    name: "VARANASI GHAT",
+    short: "VARANASI",
+    terrain: "Ghat Diamond",
+    frictionMult: 1.0,
+    shape: { kind: "polygon", sides: 4, radius: 24.5, rot: 0 },
+  },
 ];
+
+export function getArenaShape(arenaId?: ArenaId): ArenaShape {
+  return ARENA_LIST.find((a) => a.id === arenaId)?.shape ?? { kind: "circle", radius: 23.0 };
+}
+
+/**
+ * Exact 2D Signed Distance Function (GameDevBooks: Physics for Game Developers).
+ * dist < 0 inside arena, dist == 0 on wall, dist > 0 outside.
+ * (nx, nz) points OUTWARD perpendicular to the nearest wall edge.
+ */
+export function sampleArenaSDF(x: number, z: number, shape: ArenaShape): { dist: number; nx: number; nz: number } {
+  if (shape.kind === "circle") {
+    const r = Math.hypot(x, z);
+    if (r < 1e-5) return { dist: -shape.radius, nx: 1, nz: 0 };
+    return { dist: r - shape.radius, nx: x / r, nz: z / r };
+  }
+  if (shape.kind === "stadium") {
+    const cx = Math.max(-shape.straightHalf, Math.min(shape.straightHalf, x));
+    const dx = x - cx;
+    const dz = z;
+    const d = Math.hypot(dx, dz);
+    if (d < 1e-5) return { dist: -shape.radius, nx: 0, nz: 1 };
+    return { dist: d - shape.radius, nx: dx / d, nz: dz / d };
+  }
+  if (shape.kind === "chamfer_rect") {
+    const ix = Math.max(0.5, shape.hx - shape.chamfer);
+    const iz = Math.max(0.5, shape.hz - shape.chamfer);
+    const qx = Math.abs(x) - ix;
+    const qz = Math.abs(z) - iz;
+    const ox = Math.max(qx, 0);
+    const oz = Math.max(qz, 0);
+    const outD = Math.hypot(ox, oz);
+    if (outD > 1e-5) {
+      return {
+        dist: outD - shape.chamfer,
+        nx: (ox / outD) * (x < 0 ? -1 : 1),
+        nz: (oz / outD) * (z < 0 ? -1 : 1),
+      };
+    }
+    const maxQ = Math.max(qx, qz);
+    if (qx >= qz) {
+      return { dist: maxQ - shape.chamfer, nx: x < 0 ? -1 : 1, nz: 0 };
+    }
+    return { dist: maxQ - shape.chamfer, nx: 0, nz: z < 0 ? -1 : 1 };
+  }
+  // Regular convex polygon (circumradius = shape.radius, apothem = radius * cos(PI/sides))
+  const n = shape.sides;
+  const apothem = shape.radius * Math.cos(Math.PI / n);
+  let maxDist = -Infinity;
+  let bestNx = 1;
+  let bestNz = 0;
+  for (let i = 0; i < n; i++) {
+    const ang = shape.rot + ((i + 0.5) / n) * Math.PI * 2;
+    const enx = Math.cos(ang);
+    const enz = Math.sin(ang);
+    const d = x * enx + z * enz - apothem;
+    if (d > maxDist) {
+      maxDist = d;
+      bestNx = enx;
+      bestNz = enz;
+    }
+  }
+  return { dist: maxDist, nx: bestNx, nz: bestNz };
+}
+
+/**
+ * Generates ordered [x, z] perimeter vertices matching sampleArenaSDF() exactly.
+ */
+export function getArenaOutlinePoints(shape: ArenaShape, segs = 48): Array<[number, number]> {
+  const pts: Array<[number, number]> = [];
+  if (shape.kind === "circle") {
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      pts.push([Math.cos(a) * shape.radius, Math.sin(a) * shape.radius]);
+    }
+    return pts;
+  }
+  if (shape.kind === "polygon") {
+    for (let i = 0; i < shape.sides; i++) {
+      const a = shape.rot + (i / shape.sides) * Math.PI * 2;
+      pts.push([Math.cos(a) * shape.radius, Math.sin(a) * shape.radius]);
+    }
+    return pts;
+  }
+  if (shape.kind === "stadium") {
+    const half = Math.max(12, Math.floor(segs / 2));
+    for (let i = 0; i <= half; i++) {
+      const a = -Math.PI / 2 + (i / half) * Math.PI;
+      pts.push([shape.straightHalf + Math.cos(a) * shape.radius, Math.sin(a) * shape.radius]);
+    }
+    for (let i = 0; i <= half; i++) {
+      const a = Math.PI / 2 + (i / half) * Math.PI;
+      pts.push([-shape.straightHalf + Math.cos(a) * shape.radius, Math.sin(a) * shape.radius]);
+    }
+    return pts;
+  }
+  // chamfer_rect: rounded corners around (hx-c, hz-c)
+  const ix = Math.max(0.5, shape.hx - shape.chamfer);
+  const iz = Math.max(0.5, shape.hz - shape.chamfer);
+  const arcSegs = 6;
+  const corners: Array<[number, number, number]> = [
+    [ix, iz, 0],
+    [-ix, iz, Math.PI / 2],
+    [-ix, -iz, Math.PI],
+    [ix, -iz, Math.PI * 1.5],
+  ];
+  for (const [cx, cz, startA] of corners) {
+    for (let i = 0; i <= arcSegs; i++) {
+      const a = startA + (i / arcSegs) * (Math.PI / 2);
+      pts.push([cx + Math.cos(a) * shape.chamfer, cz + Math.sin(a) * shape.chamfer]);
+    }
+  }
+  return pts;
+}
 
 /**
  * Live-tunable balance config (clean-room counterpart to PBRemoteConfigManager).
