@@ -1622,6 +1622,29 @@ muteBtn.addEventListener("click", () => {
 // === INIT ===
 refreshHeader();
 syncAbilityLabels();
+// Garage Quick Archetype Loadouts (1-click pro-tuned builds!)
+const QUICK_ARCHETYPES: Record<string, Partial<BotLoadout>> = {
+  brawler: { body: "lohar", front: "chakki_drum", upper: "hathoda_hammer", side: "side_skirts", back: "reactive_shield" },
+  sniper: { body: "mayura", front: "twin_blasters", upper: "railgun_lance", side: "taser_coils", back: "reactive_shield" },
+  flipper: { body: "gajraj", front: "tala_flipper", upper: "vajra_mortar", side: "spike_rails", back: "nitro_thrusters" },
+  flanker: { body: "toofan", front: "spike_forks", upper: "aari_saw", side: "blade_wings", back: "nitro_thrusters" },
+};
+document.querySelectorAll<HTMLButtonElement>(".arch-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const key = btn.dataset.arch ?? "";
+    const preset = QUICK_ARCHETYPES[key];
+    if (!preset) return;
+    sound.unlock();
+    save.loadout.presetId = undefined;
+    Object.assign(save.loadout, preset);
+    document.querySelectorAll(".arch-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    renderGarageOptions();
+    rebuildPreview();
+    sound.play("launch_perfect");
+  });
+});
+
 renderArenaPicker();
 renderGarageOptions();
 rebuildPreview();
