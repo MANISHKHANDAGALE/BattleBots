@@ -313,5 +313,8 @@ export interface SimulationState {
   launchQuality: "none" | "good" | "perfect";
   padSpawnTimer: number;
   winnerId: string | null;
+  nextProjId?: number;
+  nextPadId?: number;
+  nextMineId?: number;
 }
 

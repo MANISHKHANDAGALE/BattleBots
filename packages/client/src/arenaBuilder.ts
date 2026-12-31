@@ -1223,7 +1223,7 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
 
   const padMeshes = new Map<string, THREE.Group>();
   const pillarMeshes = new Map<string, THREE.Group>();
-  const crateMeshes = new Map<string, THREE.Mesh>();
+  const crateMeshes = new Map<string, THREE.Group>();
   const mineMeshes = new Map<string, THREE.Group>();
   const stripMeshes = new Map<string, THREE.Group>();
   const crateGeo = new THREE.BoxGeometry(1.15, 0.95, 1.15);
@@ -1286,11 +1286,12 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
     }
 
     for (const cr of crates) {
-      let cm = crateMeshes.get(cr.id);
-      if (!cm) {
+      let cg = crateMeshes.get(cr.id);
+      if (!cg) {
+        cg = new THREE.Group();
         const iconTex = getCrateTexture(cr.reward);
         const em = cr.reward === "mystery" ? 0x7c3aed : cr.reward === "charge" ? 0x92400e : 0x166534;
-        cm = new THREE.Mesh(
+        const box = new THREE.Mesh(
           crateGeo,
           new THREE.MeshStandardMaterial({
             map: iconTex,
@@ -1301,12 +1302,21 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
             emissiveIntensity: cr.reward === "mystery" ? 0.95 : 0.65,
           })
         );
-        group.add(cm);
-        crateMeshes.set(cr.id, cm);
+        box.castShadow = true;
+        cg.add(box);
+        const accentHex = cr.reward === "mystery" ? "#9d5cff" : cr.reward === "charge" ? "#f59e0b" : "#22c55e";
+        loadGlbPart("arena/arena_hatch_crate", { __accent: accentHex }, (glbCrate) => {
+          glbCrate.scale.setScalar(1.08);
+          glbCrate.position.y = -0.46;
+          cg!.add(glbCrate);
+          box.scale.setScalar(0.84);
+        });
+        group.add(cg);
+        crateMeshes.set(cr.id, cg);
       }
-      cm.visible = cr.alive;
-      cm.position.set(cr.x, 0.56 + Math.sin(time * (cr.reward === "mystery" ? 4.8 : 3.2) + cr.x) * 0.14, cr.z);
-      cm.rotation.y = time * (cr.reward === "mystery" ? 1.6 : 0.9);
+      cg.visible = cr.alive;
+      cg.position.set(cr.x, 0.56 + Math.sin(time * (cr.reward === "mystery" ? 4.8 : 3.2) + cr.x) * 0.14, cr.z);
+      cg.rotation.y = time * (cr.reward === "mystery" ? 1.6 : 0.9);
     }
 
     // Stadium directional boost strips
@@ -1415,6 +1425,13 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
         rim.rotation.x = -Math.PI / 2;
         rim.position.y = 0.09;
         g.add(hex, rim);
+        const padAccent = p.type === "overcharge" ? "#ffb830" : p.type === "repair" ? "#2ecc71" : "#c77dff";
+        loadGlbPart("arena/arena_pad", { __accent: padAccent }, (glbPad) => {
+          hex.visible = false;
+          glbPad.scale.setScalar(p.radius / 1.45);
+          glbPad.position.y = -0.02;
+          g!.add(glbPad);
+        });
         group.add(g);
         padMeshes.set(p.id, g);
       }

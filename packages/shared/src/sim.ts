@@ -13,9 +13,21 @@ import type {
   SimulationState,
 } from "./types.js";
 
-let nextProjId = 1;
-let nextPadId = 1;
-let nextMineId = 1;
+function allocProjId(state: SimulationState): string {
+  const n = state.nextProjId ?? 1;
+  state.nextProjId = n + 1;
+  return `proj_${n}`;
+}
+function allocPadId(state: SimulationState): string {
+  const n = state.nextPadId ?? 1;
+  state.nextPadId = n + 1;
+  return `pad_${n}`;
+}
+function allocMineId(state: SimulationState): string {
+  const n = state.nextMineId ?? 1;
+  state.nextMineId = n + 1;
+  return `mine_${n}`;
+}
 
 function createBot(id: string, name: string, isPlayer: boolean, loadout: BotLoadout, angle: number): BotState {
   const stats = computeStats(loadout);
@@ -181,9 +193,12 @@ export function createTrainingState(playerLoadout: BotLoadout, arenaId: ArenaId 
     bots: [player, dummy],
     projectiles: [],
     pads: [
-      { id: `pad_${nextPadId++}`, type: "overcharge", x: 0, z: -4.2, radius: 1.5, life: 999, cooldown: 0 },
-      { id: `pad_${nextPadId++}`, type: "repair", x: 0, z: 4.2, radius: 1.5, life: 999, cooldown: 0 },
+      { id: "pad_1", type: "overcharge", x: 0, z: -4.2, radius: 1.5, life: 999, cooldown: 0 },
+      { id: "pad_2", type: "repair", x: 0, z: 4.2, radius: 1.5, life: 999, cooldown: 0 },
     ],
+    nextProjId: 1,
+    nextPadId: 3,
+    nextMineId: 1,
     pillars: createArenaPillars(arenaId),
     crates: createScrapCrates(true),
     mines: [],
@@ -215,8 +230,11 @@ export function createMatchState(playerLoadout: BotLoadout, playerName = "YOU", 
     bots: bots.map((b) => ({ ...b, y: 0, deployTimer: 0.48 })),
     projectiles: [],
     pads: [
-      { id: `pad_${nextPadId++}`, type: "overcharge", x: 0, z: 0, radius: 1.55, life: 16, cooldown: 0 },
+      { id: "pad_1", type: "overcharge", x: 0, z: 0, radius: 1.55, life: 16, cooldown: 0 },
     ],
+    nextProjId: 1,
+    nextPadId: 2,
+    nextMineId: 1,
     pillars: createArenaPillars(arenaId),
     crates: createScrapCrates(false),
     mines: [],
@@ -724,7 +742,7 @@ export function stepSimulation(
     const a = Math.random() * Math.PI * 2;
     const r = 2.0 + Math.random() * 5.8;
     state.pads.push({
-      id: `pad_${nextPadId++}`,
+      id: allocPadId(state),
       type,
       x: Math.cos(a) * r,
       z: Math.sin(a) * r,
@@ -1017,7 +1035,7 @@ export function stepSimulation(
         const dirZ = Math.sin(bot.angle);
         if (item === "rocket") {
           state.projectiles.push({
-            id: `proj_${nextProjId++}`,
+            id: allocProjId(state),
             ownerId: bot.id,
             x: bot.x + dirX * (bot.radius + 0.55),
             y: 0.9,
@@ -1033,7 +1051,7 @@ export function stepSimulation(
           events.push({ type: "floatingText", x: bot.x, y: 2.2, z: bot.z, text: "ROCKET!", color: "#ff3b30", scale: 1.2 });
         } else if (item === "mine") {
           state.mines.push({
-            id: `mine_${nextMineId++}`,
+            id: allocMineId(state),
             ownerId: bot.id,
             x: bot.x - dirX * (bot.radius + 0.9),
             z: bot.z - dirZ * (bot.radius + 0.9),
@@ -1095,7 +1113,7 @@ export function stepSimulation(
             const rx = -dirZ * zOff;
             const rz = dirX * zOff;
             state.projectiles.push({
-              id: `proj_${nextProjId++}`,
+              id: allocProjId(state),
               ownerId: bot.id,
               x: bot.x + dirX * (bot.radius + 0.5) + rx,
               y: 0.65,
@@ -1110,7 +1128,7 @@ export function stepSimulation(
           }
         } else if (fId === "harpoon_spear") {
           state.projectiles.push({
-            id: `proj_${nextProjId++}`,
+            id: allocProjId(state),
             ownerId: bot.id,
             x: bot.x + dirX * (bot.radius + 0.65),
             y: 0.7,
@@ -1124,7 +1142,7 @@ export function stepSimulation(
           });
         } else if (fId === "flame_plow") {
           state.projectiles.push({
-            id: `proj_${nextProjId++}`,
+            id: allocProjId(state),
             ownerId: bot.id,
             x: bot.x + dirX * (bot.radius + 0.55),
             y: 0.65,
@@ -1138,7 +1156,7 @@ export function stepSimulation(
           });
         } else if (fId === "shock_cannon") {
           state.projectiles.push({
-            id: `proj_${nextProjId++}`,
+            id: allocProjId(state),
             ownerId: bot.id,
             x: bot.x + dirX * (bot.radius + 0.6),
             y: 0.72,
@@ -1167,7 +1185,7 @@ export function stepSimulation(
             for (const spread of [-0.22, 0, 0.22]) {
               const a = bot.angle + spread;
               state.projectiles.push({
-                id: `proj_${nextProjId++}`,
+                id: allocProjId(state),
                 ownerId: bot.id,
                 x: bot.x + Math.cos(a) * (bot.radius + 0.55),
                 y: 0.9,
@@ -1192,7 +1210,7 @@ export function stepSimulation(
             const pCol =
               uId === "railgun_lance" ? "#38d9f5" : uId === "plasma_repeater" ? "#c77dff" : uId === "acid_lobber" ? "#4ade80" : uId === "vajra_mortar" ? "#ffd166" : "#ff6b35";
             state.projectiles.push({
-              id: `proj_${nextProjId++}`,
+              id: allocProjId(state),
               ownerId: bot.id,
               x: bot.x + dirX * (bot.radius + 0.55),
               y: 0.9,
