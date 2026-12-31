@@ -1754,23 +1754,24 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
   };
   const modChassisName = CHASSIS_MAP[loadout.body];
   if (modChassisName) {
-    // Snapshot old procedural hull/wheels AND old boxy SIDE/BACK meshes so ZERO legacy parts
-    // ever poke through or overlap our clean Bloodshot OpenPBR GLBs!
+    // Immediately hide legacy procedural hull/wheels AND old boxy SIDE/BACK meshes
+    // so the old boxy bot NEVER flashes for a split second while Bloodshot GLBs load!
     const frontIdx = bodyGroup.children.indexOf(frontGroup);
     const oldSideBack = bodyGroup.children.slice(sideStartIdx, backEndIdx);
+    for (let i = 0; i < frontIdx; i++) {
+      const c = bodyGroup.children[i];
+      if (c) c.visible = false;
+    }
+    for (const m of oldSideBack) m.visible = false;
+    frontGroup.position.set(-0.22, 0.02, 0);
+    upperGroup.position.set(-0.04, 0.50, 0);
+
     loadGlbPart(`chassis/${modChassisName}`, { __accent: livery.primary }, (glbChassis) => {
       // Do NOT set rig.hasGlb = true here! glbChassis lives INSIDE bodyGroup,
       // and syncBotRig() hides bodyGroup when rig.hasGlb is true (caused invisible bots in battle!).
-      for (let i = 0; i < frontIdx; i++) {
-        const c = bodyGroup.children[i];
-        if (c) c.visible = false;
-      }
       glbChassis.scale.setScalar(1.08);
       glbChassis.position.set(0, 0.0, 0);
       bodyGroup.add(glbChassis);
-      // Seat FRONT & UPPER sockets cleanly onto the low-slung Bloodshot chassis deck!
-      frontGroup.position.set(-0.22, 0.02, 0);
-      upperGroup.position.set(-0.04, 0.50, 0);
     });
     // Upgrade SIDE & BACK boxy attachments with Bloodshot OpenPBR GLBs mounted on dedicated animated groups!
     const hideOldSideBack = () => {
