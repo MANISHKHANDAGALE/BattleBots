@@ -113,7 +113,7 @@ function loadSave(): SaveData {
     scrap: 120,
     wins: 0,
     loadout: { body: "lohar", front: "phatak_wedge", upper: "aari_saw", garage: "agni" },
-    unlockedBodies: ["lohar"],
+    unlockedBodies: ["lohar", "baagh", "gajraj", "mayura"],
     unlockedLiveries: ["agni", "bijli"],
     arena: "mumbai_dockyard",
     lang: "en",

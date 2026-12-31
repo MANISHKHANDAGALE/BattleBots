@@ -1695,8 +1695,21 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     return rig;
   }
 
-  // Keep our painted, beveled ExtrudeGeometry/TubeGeometry hero hulls visible for Custom Builds!
-  // Sculta GLB weapons (saw/hammer/bar) + all 20 unique bots/<id>.glb presets still load cleanly.
+  // Wire Bloodshot OpenPBR chassis GLBs directly into custom builds while keeping all live
+  // pivots (wheels, frontGroup, upperGroup, visor, core, beacon, shadow) articulated!
+  if (
+    loadout.body === "baagh" ||
+    loadout.body === "gajraj" ||
+    loadout.body === "lohar" ||
+    loadout.body === "mayura"
+  ) {
+    loadGlbPart(`${loadout.body}_body`, undefined, (glbHull) => {
+      chassis.visible = false;
+      glbHull.scale.setScalar(1.06);
+      glbHull.position.set(0, 0.04, 0);
+      bodyGroup.add(glbHull);
+    });
+  }
   return rig;
 }
 

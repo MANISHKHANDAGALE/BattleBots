@@ -19,10 +19,12 @@ export function loadGlbPart(
 
   const cloneAndTint = (src: THREE.Group): THREE.Group => {
     const clone = src.clone(true);
-    if (tintByMaterial) {
-      clone.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh) {
-          const mesh = obj as THREE.Mesh;
+    clone.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        if (tintByMaterial) {
           const mat = mesh.material;
           if (mat instanceof THREE.MeshStandardMaterial) {
             const tint = tintByMaterial[mat.name];
@@ -33,8 +35,8 @@ export function loadGlbPart(
             }
           }
         }
-      });
-    }
+      }
+    });
     return clone;
   };
 
