@@ -663,6 +663,21 @@ function switchArena(nextArena: ArenaId): void {
   persistSave(save);
 }
 
+function applyStatBars(loadout: BotLoadout): void {
+  const s = computeStats(loadout);
+  buildArchetypeEl.textContent = s.archetype.toUpperCase();
+  buildGarageEl.textContent = loadout.garage.toUpperCase();
+  statHpEl.style.width = `${Math.min(100, (s.maxHp / 185) * 100)}%`;
+  statSpeedEl.style.width = `${Math.min(100, (s.speed / 16) * 100)}%`;
+  statPowerEl.style.width = `${Math.min(100, (s.damage / 1.8) * 100)}%`;
+  statWeightEl.style.width = `${Math.min(100, (s.mass / 1.85) * 100)}%`;
+}
+
+function attachStatHoverPreview(btn: HTMLButtonElement, patch: Partial<BotLoadout>): void {
+  btn.addEventListener("pointerenter", () => applyStatBars({ ...save.loadout, ...patch }));
+  btn.addEventListener("pointerleave", () => applyStatBars(save.loadout));
+}
+
 function rebuildPreview(): void {
   scene.remove(previewRig.root);
   previewRig = buildBotRig(save.loadout);
@@ -671,16 +686,13 @@ function rebuildPreview(): void {
   turntable.visible = phase === "garage";
   scene.add(previewRig.root);
 
-  const s = computeStats(save.loadout);
-  buildArchetypeEl.textContent = s.archetype.toUpperCase();
-  buildGarageEl.textContent = save.loadout.garage.toUpperCase();
-  statHpEl.style.width = `${Math.min(100, (s.maxHp / 185) * 100)}%`;
-  statSpeedEl.style.width = `${Math.min(100, (s.speed / 16) * 100)}%`;
-  statPowerEl.style.width = `${Math.min(100, (s.damage / 1.8) * 100)}%`;
-  statWeightEl.style.width = `${Math.min(100, (s.mass / 1.85) * 100)}%`;
+  applyStatBars(save.loadout);
   persistSave(save);
 }
 
+let lastPlayerHp = -1;
+let dmgFlashTimer = 0;
+let hullSmokeAccum = 0;
 let activeModeLabel: string | undefined;
 
 function renderArenaPicker(): void {
@@ -704,13 +716,22 @@ function renderGarageOptions(): void {
   bodyOptionsEl.innerHTML = "";
   // Only show clean Bloodshot modular chassis in the Garage (hide old legacy un-revamped hulls!)
   const CLEAN_BLOODSHOT_BODIES = new Set<string>(["lohar", "baagh", "gajraj", "mayura", "toofan"]);
+  const BODY_PREVIEW_IMG: Record<string, string> = {
+    lohar: "./assets/previews/heroes/lohar.png",
+    baagh: "./assets/previews/robowars/baagh.png",
+    gajraj: "./assets/previews/heroes/gajraj.png",
+    mayura: "./assets/previews/heroes/mayura.png",
+    toofan: "./assets/previews/heroes/toofan.png",
+  };
   for (const part of BODY_LIST) {
     if (!CLEAN_BLOODSHOT_BODIES.has(part.id)) continue;
     const owned = save.unlockedBodies.includes(part.id);
     const cost = part.cost ?? 0;
     const btn = document.createElement("button");
-    btn.className = `opt-btn${save.loadout.body === part.id ? " active" : ""}`;
-    btn.innerHTML = `<strong>${part.name.split(" ")[0]}</strong><span>${owned ? part.tagline : `${cost} SCRAP`}</span>`;
+    btn.className = `opt-btn opt-body-card${save.loadout.body === part.id ? " active" : ""}`;
+    const thumb = BODY_PREVIEW_IMG[part.id];
+    btn.innerHTML = `${thumb ? `<img class="opt-thumb" src="${thumb}" alt="${part.name}" loading="lazy" />` : ""}<div><strong>${part.name.split(" ")[0]}</strong><span>${owned ? part.tagline : `${cost} SCRAP`}</span></div>`;
+    attachStatHoverPreview(btn, { body: part.id });
     btn.onclick = () => {
       sound.unlock();
       if (!owned) {
@@ -749,6 +770,7 @@ function renderGarageOptions(): void {
     btn.className = `opt-btn${save.loadout.front === part.id ? " active" : ""}`;
     const rTag = RANGE_TAG[part.id] ?? "MELEE";
     btn.innerHTML = `<strong>${part.name} <em class="rng-tag rng-${rTag.toLowerCase()}">${rTag}</em></strong><span>${part.tagline}</span>`;
+    attachStatHoverPreview(btn, { front: part.id });
     btn.onclick = () => {
       sound.unlock();
       save.loadout.presetId = undefined;
@@ -770,6 +792,7 @@ function renderGarageOptions(): void {
     btn.className = `opt-btn${save.loadout.upper === part.id ? " active" : ""}`;
     const rTag = RANGE_TAG[part.id] ?? "MELEE";
     btn.innerHTML = `<strong>${part.name} <em class="rng-tag rng-${rTag.toLowerCase()}">${rTag}</em></strong><span>${part.tagline}</span>`;
+    attachStatHoverPreview(btn, { upper: part.id });
     btn.onclick = () => {
       sound.unlock();
       save.loadout.presetId = undefined;
@@ -790,6 +813,7 @@ function renderGarageOptions(): void {
     const btn = document.createElement("button");
     btn.className = `opt-btn${(save.loadout.side ?? "none") === part.id ? " active" : ""}`;
     btn.innerHTML = `<strong>${part.name}</strong><span>${part.tagline}</span>`;
+    attachStatHoverPreview(btn, { side: part.id });
     btn.onclick = () => {
       sound.unlock();
       save.loadout.side = part.id;
@@ -805,6 +829,7 @@ function renderGarageOptions(): void {
     const btn = document.createElement("button");
     btn.className = `opt-btn${(save.loadout.back ?? "none") === part.id ? " active" : ""}`;
     btn.innerHTML = `<strong>${part.name}</strong><span>${part.tagline}</span>`;
+    attachStatHoverPreview(btn, { back: part.id });
     btn.onclick = () => {
       sound.unlock();
       save.loadout.back = part.id;
@@ -1862,9 +1887,35 @@ function animate(now: number): void {
     }
   }
 
-  // Low-HP subtle danger pulse class (HUD 2.0)
+  // Low-HP danger pulse + damage-taken edge flash + wounded hull smoke (HUD/VFX 2.0)
   const localP = sim?.bots.find((b) => b.isPlayer);
   document.body.classList.toggle("low-hp", Boolean(localP && localP.alive && phase === "battle" && localP.hp < localP.maxHp * 0.28));
+  if (localP && localP.alive && phase === "battle") {
+    if (lastPlayerHp > 0 && localP.hp < lastPlayerHp - 0.5) {
+      dmgFlashTimer = 0.26;
+    }
+    lastPlayerHp = localP.hp;
+  } else {
+    lastPlayerHp = -1;
+  }
+  if (dmgFlashTimer > 0) {
+    dmgFlashTimer = Math.max(0, dmgFlashTimer - rawDt);
+    document.body.classList.toggle("dmg-flash", dmgFlashTimer > 0);
+  }
+  if (sim && phase === "battle") {
+    hullSmokeAccum += rawDt;
+    if (hullSmokeAccum >= 0.16) {
+      hullSmokeAccum = 0;
+      for (const b of sim.bots) {
+        if (!b.alive) continue;
+        const hpRatio = b.hp / Math.max(1, b.maxHp);
+        if (hpRatio < 0.52) {
+          const dark = hpRatio < 0.28 ? "#374151" : "#6b7280";
+          feedback.spawnSmoke(b.x + (Math.random() - 0.5) * 0.4, b.y + 0.65, b.z + (Math.random() - 0.5) * 0.4, dark, 1, hpRatio < 0.28 ? 0.8 : 0.55, 1.35);
+        }
+      }
+    }
+  }
   feedback.update(rawDt, camera);
   gradePass.uniforms.uTime.value = elapsed;
   gradePass.uniforms.uFlash.value = feedback.impactFlash;
