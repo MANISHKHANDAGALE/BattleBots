@@ -358,33 +358,46 @@ export function computeAiInput(bot: BotState, state: SimulationState, cfg: Remot
   }
 
   if (target) {
-    const dx = target.x - bot.x;
-    const dz = target.z - bot.z;
+    // Range-aware Utility AI (GameDevBooks: Artificial Intelligence for Games)
+    const isLong =
+      bot.loadout.upper === "railgun_lance" ||
+      bot.loadout.upper === "vajra_mortar" ||
+      bot.loadout.front === "twin_blasters";
+    const isMid =
+      bot.loadout.upper === "agni_rocket" ||
+      bot.loadout.front === "tesla_ram" ||
+      bot.loadout.front === "flame_plow";
+
+    const rawD = Math.hypot(target.x - bot.x, target.z - bot.z);
+    // Target lead prediction for long-range projectiles & beams
+    const leadT = isLong ? Math.min(0.42, rawD * 0.024) : isMid ? Math.min(0.22, rawD * 0.015) : 0;
+    const dx = target.x + target.vx * leadT - bot.x;
+    const dz = target.z + target.vz * leadT - bot.z;
     const d = Math.hypot(dx, dz);
-    // Natural human-like aim jitter so AI doesn't have 100% laser precision
-    const jitter = Math.sin(state.time * 2.7 + bot.x * 0.5) * 0.22;
+    const jitter = Math.sin(state.time * 2.7 + bot.x * 0.5) * (isLong ? 0.14 : 0.22);
     input.aimAngle = Math.atan2(dz, dx) + jitter;
 
-    const desiredRange = bot.loadout.upper === "agni_rocket" || bot.loadout.upper === "vajra_mortar" ? 6.2 : 2.6;
+    const desiredRange = isLong ? 11.2 : isMid ? 6.2 : 2.6;
     const dirX = dx / Math.max(0.01, d);
     const dirZ = dz / Math.max(0.01, d);
 
     if (d > desiredRange) {
       input.moveX += dirX * 0.88;
       input.moveZ += dirZ * 0.88;
-    } else if (d < desiredRange * 0.65 && (bot.loadout.upper === "agni_rocket" || bot.loadout.upper === "vajra_mortar")) {
-      input.moveX -= dirX * 0.55;
-      input.moveZ -= dirZ * 0.55;
+    } else if (d < desiredRange * 0.65 && (isLong || isMid)) {
+      // Kite backward to stay inside optimal weapon range
+      input.moveX -= dirX * 0.62;
+      input.moveZ -= dirZ * 0.62;
     } else {
-      // Gentle orbit strafe (less relentless than before)
-      input.moveX += -dirZ * 0.48 + dirX * 0.22;
-      input.moveZ += dirX * 0.48 + dirZ * 0.22;
+      input.moveX += -dirZ * 0.52 + dirX * 0.18;
+      input.moveZ += dirX * 0.52 + dirZ * 0.18;
     }
 
-    // Fair human reaction window (~0.25s hesitation instead of frame-1 60Hz instant hits!)
     if (d < 3.4 && bot.attackCd <= 0 && Math.random() < 0.085) {
       input.attack = true;
-    } else if ((bot.loadout.upper === "agni_rocket" || bot.loadout.upper === "vajra_mortar") && d < 10.5 && bot.attackCd <= 0 && Math.random() < 0.05) {
+    } else if (isMid && d < 10.5 && bot.attackCd <= 0 && Math.random() < 0.055) {
+      input.attack = true;
+    } else if (isLong && d < 17.5 && bot.attackCd <= 0 && Math.random() < 0.065) {
       input.attack = true;
     }
 
@@ -790,6 +803,33 @@ export function stepSimulation(
     if (bot.lastHitTimer <= 0) bot.lastHitBy = null;
 
     bot.spinPhase += dt * (bot.overdriveTimer > 0 ? 22 : bot.overclockTimer > 0 ? 15 : 8);
+
+    // === PHASE E: SIGNATURE PER-ARENA HAZARD PHYSICS ===
+    const distFromCenter = Math.hypot(bot.x, bot.z);
+    if (state.arenaId === "thar_scraplands") {
+      // Sweeping desert sand-gust crosswind pushing lightly across open bowl
+      const gust = Math.sin(state.time * 0.55);
+      if (Math.abs(gust) > 0.65) {
+        bot.vx += gust * 2.2 * dt;
+      }
+    } else if (state.arenaId === "sundarbans_mud" && distFromCenter > 13.5) {
+      // Heavy outer mud bog slows flankers drifting too wide
+      const drag = Math.exp(-2.1 * dt);
+      bot.vx *= drag;
+      bot.vz *= drag;
+    } else if (state.arenaId === "ladakh_glacier" && distFromCenter > 12.0) {
+      // Black-ice low-friction drift ring preserves momentum
+      bot.vx *= 1 + 0.35 * dt;
+      bot.vz *= 1 + 0.35 * dt;
+    } else if (state.arenaId === "hyderabad_neon" && distFromCenter > 18.5) {
+      // Subtle EMP barrier pushback off outer neon wall
+      const inv = 1 / Math.max(0.01, distFromCenter);
+      bot.vx -= bot.x * inv * 6.5 * dt;
+      bot.vz -= bot.z * inv * 6.5 * dt;
+    } else if (state.arenaId === "varanasi_ghat" && distFromCenter < 5.2) {
+      // Festival Lotus center pad gently boosts Core Charge/RPM
+      bot.charge = Math.min(100, bot.charge + 5.5 * dt);
+    }
 
     const input =
       state.mode === "training" && bot.id === "dummy"
