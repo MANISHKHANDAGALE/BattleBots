@@ -1638,18 +1638,32 @@ function animate(now: number): void {
           }
         }
         const spd = Math.hypot(bot.vx, bot.vz);
-        if (bot.loadout.back === "nitro_thrusters" && spd > 2.5 && Math.random() < (bot.overdriveTimer > 0 ? 0.85 : 0.42)) {
-          const rx = bot.x - Math.cos(bot.angle) * 1.45;
-          const rz = bot.z - Math.sin(bot.angle) * 1.45;
-          feedback.emit([{ type: "sparks", x: rx, y: bot.y + 0.52, z: rz, color: bot.overdriveTimer > 0 ? "#c77dff" : "#00e5ff", count: 2, speed: 3.4 }]);
+        // Clean directional exhaust/dust puffs (no random-angle flying spark boxes when driving!)
+        if (bot.loadout.back === "nitro_thrusters" && spd > 3.0 && Math.random() < (bot.overdriveTimer > 0 ? 0.55 : 0.22)) {
+          const rx = bot.x - Math.cos(bot.angle) * 1.25;
+          const rz = bot.z - Math.sin(bot.angle) * 1.25;
+          feedback.spawnSmoke(
+            rx,
+            bot.y + 0.38,
+            rz,
+            bot.overdriveTimer > 0 ? "#c77dff" : "#38d9f5",
+            1,
+            0.22,
+            0.78
+          );
         }
-        if (bot.loadout.side === "flame_jets" && Math.random() < 0.26) {
-          feedback.emit([{ type: "sparks", x: bot.x, y: bot.y + 0.48, z: bot.z, color: "#ff7a18", count: 1, speed: 2.8 }]);
+        if (bot.loadout.side === "flame_jets" && Math.random() < 0.16) {
+          const sideSign = Math.random() < 0.5 ? 1 : -1;
+          const sx = bot.x - Math.sin(bot.angle) * 0.92 * sideSign;
+          const sz = bot.z + Math.cos(bot.angle) * 0.92 * sideSign;
+          feedback.spawnSmoke(sx, bot.y + 0.30, sz, "#ff7a18", 1, 0.18, 0.65);
         }
         if (spd > 8.0 && bot.y <= 0.1) {
           arena.addSkidMark(bot.x, bot.z, bot.angle);
-          if (Math.random() < 0.25) {
-            feedback.emit([{ type: "sparks", x: bot.x, y: 0.14, z: bot.z, color: "#cbd5e1", count: 1, speed: 1.8 }]);
+          if (Math.random() < 0.2) {
+            const rx = bot.x - Math.cos(bot.angle) * 0.85;
+            const rz = bot.z - Math.sin(bot.angle) * 0.85;
+            feedback.spawnSmoke(rx, 0.12, rz, "#94a3b8", 1, 0.24, 0.95);
           }
         }
       }

@@ -607,15 +607,30 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
       : arenaId === "thar_scraplands"
       ? 0xf4b961
       : 0xffe8c2;
+  // Soft circular radial sprite texture so ambient motes NEVER render as sharp WebGL squares!
+  const moteCanvas = document.createElement("canvas");
+  moteCanvas.width = 64;
+  moteCanvas.height = 64;
+  const mctx = moteCanvas.getContext("2d")!;
+  const mg = mctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  mg.addColorStop(0, "rgba(255,255,255,1)");
+  mg.addColorStop(0.42, "rgba(255,255,255,0.55)");
+  mg.addColorStop(1, "rgba(255,255,255,0)");
+  mctx.fillStyle = mg;
+  mctx.fillRect(0, 0, 64, 64);
+  const moteTex = new THREE.CanvasTexture(moteCanvas);
+
   const dustPoints = new THREE.Points(
     dustGeo,
     new THREE.PointsMaterial({
       color: dustCol,
-      size: arenaId === "ladakh_glacier" ? 0.34 : 0.24,
+      map: moteTex,
+      size: arenaId === "ladakh_glacier" ? 0.36 : 0.26,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.52,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      alphaTest: 0.01,
     })
   );
   group.add(dustPoints);
