@@ -27,7 +27,18 @@ export function loadGlbPart(
         if (tintByMaterial) {
           const mat = mesh.material;
           if (mat instanceof THREE.MeshStandardMaterial) {
-            const tint = tintByMaterial[mat.name];
+            let tint = tintByMaterial[mat.name];
+            // Fallback for Bloodshot OpenPBR GLBs (auto-named materials):
+            // recolor the painted/accent material while leaving dark armor, steel, and matte rubber intact.
+            if (!tint && tintByMaterial.__accent) {
+              const hsl = { h: 0, s: 0, l: 0 };
+              mat.color.getHSL(hsl);
+              const isPaintedAccent = mat.roughness < 0.72 && (hsl.s > 0.22 || mat.metalness < 0.55);
+              const isNeutralDark = hsl.l < 0.2;
+              if (isPaintedAccent && !isNeutralDark) {
+                tint = tintByMaterial.__accent;
+              }
+            }
             if (tint) {
               const clonedMat = mat.clone();
               clonedMat.color.set(tint);

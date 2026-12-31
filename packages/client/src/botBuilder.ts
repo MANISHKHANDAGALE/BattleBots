@@ -1091,7 +1091,7 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     lip.position.set(1.32, 0.14, 0);
     frontGroup.add(lip);
     if (!isPlow) {
-      loadGlbPart("front_wedge", { baagh_orange: livery.primary }, (glbWedge) => {
+      loadGlbPart("front_wedge", { baagh_orange: livery.primary, __accent: livery.primary }, (glbWedge) => {
         glbWedge.position.set(0.84, 0.0, 0);
         glbWedge.scale.setScalar(1.05);
         frontGroup.clear();
@@ -1176,7 +1176,7 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     piston.position.set(0.68, 0.22, 0);
     piston.rotation.z = 0.55;
     frontGroup.add(plate, piston);
-    loadGlbPart("front_flipper", { accent: livery.trim }, (glb) => {
+    loadGlbPart("front_flipper", { accent: livery.trim, __accent: livery.trim }, (glb) => {
       glb.position.set(0.84, 0.0, 0);
       glb.scale.setScalar(1.06);
       frontGroup.clear();
@@ -1190,7 +1190,7 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
       addOutline(jaw, 1.07);
       frontGroup.add(jaw);
     }
-    loadGlbPart("front_crusher", { accent: livery.trim }, (glb) => {
+    loadGlbPart("front_crusher", { accent: livery.trim, __accent: livery.trim }, (glb) => {
       glb.position.set(0.82, 0.0, 0);
       glb.scale.setScalar(1.06);
       frontGroup.clear();
@@ -1209,7 +1209,7 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     }
     frontGroup.add(drum);
     spinnerMesh = drum;
-    loadGlbPart("front_drum", { accent: livery.trim }, (glb) => {
+    loadGlbPart("front_drum", { accent: livery.trim, __accent: livery.trim }, (glb) => {
       drum.clear();
       drum.add(glb);
       drum.position.set(1.02, 0.36, 0);
@@ -1429,7 +1429,7 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     hub.position.set(0.18, 0.16, 0);
     upperGroup.add(bar, hub);
     spinnerMesh = bar;
-    loadGlbPart("upper_bar", { accent: livery.trim }, (glb) => {
+    loadGlbPart("upper_bar", { accent: livery.trim, __accent: livery.trim }, (glb) => {
       bar.clear();
       bar.add(glb);
       bar.position.set(0.08, 0.08, 0);
@@ -1453,7 +1453,7 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     upperGroup.add(saw);
     spinnerMesh = saw;
     // Upgrade saw blade with real 20-tooth Sculta circular saw GLB — ACTUALLY SPINS!
-    loadGlbPart("upper_saw", { saw_ring: livery.trim }, (glbSaw) => {
+    loadGlbPart("upper_saw", { saw_ring: livery.trim, __accent: livery.trim }, (glbSaw) => {
       glbSaw.scale.setScalar(1.08);
       saw.clear();
       saw.add(glbSaw);
@@ -1472,7 +1472,7 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     const cap = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.22, 1.12), chromeMat);
     cap.position.set(0.1, 1.02, 0);
     upperGroup.add(cap);
-    loadGlbPart("upper_hammer", { accent: livery.trim }, (glb) => {
+    loadGlbPart("upper_hammer", { accent: livery.trim, __accent: livery.trim }, (glb) => {
       upperGroup.clear();
       upperGroup.add(glb);
     });
@@ -1703,7 +1703,7 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     loadout.body === "lohar" ||
     loadout.body === "mayura"
   ) {
-    loadGlbPart(`${loadout.body}_body`, undefined, (glbHull) => {
+    loadGlbPart(`${loadout.body}_body`, { __accent: livery.primary }, (glbHull) => {
       chassis.visible = false;
       glbHull.scale.setScalar(1.06);
       glbHull.position.set(0, 0.04, 0);
