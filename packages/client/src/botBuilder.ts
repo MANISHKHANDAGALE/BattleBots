@@ -622,6 +622,31 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
 
+  // Soft radial contact-shadow disc under every bot for crisp grounding on bright decks!
+  const cShadow = document.createElement("canvas");
+  cShadow.width = 64;
+  cShadow.height = 64;
+  const sctx = cShadow.getContext("2d")!;
+  const sg = sctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+  sg.addColorStop(0, "rgba(0,0,0,0.48)");
+  sg.addColorStop(0.55, "rgba(0,0,0,0.22)");
+  sg.addColorStop(1, "rgba(0,0,0,0)");
+  sctx.fillStyle = sg;
+  sctx.fillRect(0, 0, 64, 64);
+  const contactDisc = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.55, 2.55),
+    new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(cShadow),
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    })
+  );
+  contactDisc.rotation.x = -Math.PI / 2;
+  contactDisc.position.y = 0.025;
+  root.add(contactDisc);
+
   // Upgrade body armor to real Clearcoat Metallic Flake Shader (MeshPhysicalMaterial)!
   const primaryMat = new THREE.MeshPhysicalMaterial({
     color: livery.primary,

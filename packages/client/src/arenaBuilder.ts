@@ -689,14 +689,20 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
     }
   }
 
-  // === ROCKET LEAGUE MULTI-TIER GRANDSTAND STADIUM ===
+  // === ROCKET LEAGUE MULTI-TIER GRANDSTAND STADIUM (dynamic clearance for rect/oval/diamond!) ===
+  let maxOutlineR = r;
+  for (const [ox, oz] of outlinePts) {
+    const d = Math.hypot(ox, oz);
+    if (d > maxOutlineR) maxOutlineR = d;
+  }
+  const standR = Math.max(r, maxOutlineR + 1.5);
   const standMat = new THREE.MeshStandardMaterial({
     color: isThar ? 0x4b3124 : 0x1a2232,
     roughness: 0.85,
     metalness: 0.2,
   });
   for (let tier = 0; tier < 3; tier++) {
-    const innerR = r + 5.8 + tier * 3.8;
+    const innerR = standR + 5.8 + tier * 3.8;
     const height = 2.6 + tier * 2.8;
     const tierWall = new THREE.Mesh(
       new THREE.CylinderGeometry(innerR + 2.8, innerR, height, 40, 1, true),
@@ -711,7 +717,7 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
   const tierRailCol = (ARENA_THEMES[arenaId] ?? ARENA_THEMES.mumbai_dockyard).hazardColor;
   const tierRailMat = new THREE.MeshBasicMaterial({ color: tierRailCol, transparent: true, opacity: 0.72 });
   for (let tier = 0; tier < 3; tier++) {
-    const innerR = r + 5.8 + tier * 3.8;
+    const innerR = standR + 5.8 + tier * 3.8;
     const height = 2.6 + tier * 2.8;
     const rail = new THREE.Mesh(
       new THREE.TorusGeometry(innerR, 0.09, 6, 48).rotateX(Math.PI / 2),
@@ -724,7 +730,7 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
   // Scrolling LED Ribbon Scoreboard circling the stadium!
   const bannerTex = makeBannerTexture(arenaId);
   const bannerMat = new THREE.MeshBasicMaterial({ map: bannerTex, side: THREE.DoubleSide });
-  const banner = new THREE.Mesh(new THREE.CylinderGeometry(r + 5.9, r + 5.9, 1.55, 48, 1, true), bannerMat);
+  const banner = new THREE.Mesh(new THREE.CylinderGeometry(standR + 5.9, standR + 5.9, 1.55, 48, 1, true), bannerMat);
   banner.position.y = 2.1;
   group.add(banner);
 
@@ -752,7 +758,7 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
   for (let i = 0; i < crowdCount; i++) {
     const tier = i % 3;
     const a = (i / crowdCount) * Math.PI * 2 + (tier * 0.13);
-    const rad = r + 7.2 + tier * 3.6 + (Math.random() - 0.5) * 1.1;
+    const rad = standR + 7.2 + tier * 3.6 + (Math.random() - 0.5) * 1.1;
     const baseY = 0.8 + tier * 2.55;
     const scale = 0.88 + (i % 5) * 0.06;
     const hasStick = i % 3 === 0;

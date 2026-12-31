@@ -1380,3 +1380,23 @@ body.dmg-flash::before {
   box-shadow: inset 0 0 130px rgba(255, 59, 48, 0.58);
   transition: opacity 0.14s ease-out;
 }
+
+/* === ARENA SHAPE BADGES (INLINE SVG SILHOUETTES) === */
+.arena-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+.arena-ico {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  fill: rgba(255, 184, 48, 0.14);
+  stroke: rgba(255, 184, 48, 0.72);
+  stroke-width: 1.7;
+}
+.arena-chip.active .arena-ico {
+  fill: rgba(255, 184, 48, 0.34);
+  stroke: #ffd166;
+}

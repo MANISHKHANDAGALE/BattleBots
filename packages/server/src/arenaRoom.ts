@@ -26,6 +26,7 @@ interface ConnectedPlayer {
   loadout: BotLoadout;
   botId: string | null;
   latestInput: BotInput;
+  lastSeq: number;
 }
 
 const DEFAULT_LOADOUT: BotLoadout = {
@@ -83,9 +84,12 @@ export class JugaadArenaRoom extends Room {
       started: false,
     });
 
-    this.onMessage("input", (client, input: Partial<BotInput>) => {
+    this.onMessage("input", (client, input: Partial<BotInput> & { seq?: number }) => {
       const p = this.players.get(client.sessionId);
       if (!p) return;
+      if (typeof input.seq === "number" && input.seq > p.lastSeq) {
+        p.lastSeq = input.seq;
+      }
       p.latestInput = {
         moveX: Math.max(-1, Math.min(1, Number(input.moveX) || 0)),
         moveZ: Math.max(-1, Math.min(1, Number(input.moveZ) || 0)),
@@ -146,6 +150,7 @@ export class JugaadArenaRoom extends Room {
       loadout,
       botId: null,
       latestInput: { ...EMPTY_INPUT },
+      lastSeq: 0,
     });
 
     this.broadcast("lobby", {
@@ -220,10 +225,14 @@ export class JugaadArenaRoom extends Room {
       const events: FeedbackEvent[] = [];
       stepSimulation(this.sim, tickDt, inputsByBotId, events, DEFAULT_REMOTE_CONFIG);
 
-      this.broadcast("snapshot", {
-        state: this.sim,
-        events,
-      });
+      for (const client of this.clients) {
+        const slot = this.players.get(client.sessionId);
+        client.send("snapshot", {
+          state: this.sim,
+          events,
+          lastAckedSeq: slot?.lastSeq ?? 0,
+        });
+      }
 
       if (this.sim.phase === "gameover") {
         if (this.simInterval) {

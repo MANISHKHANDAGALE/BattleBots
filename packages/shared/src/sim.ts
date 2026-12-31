@@ -618,6 +618,16 @@ function applyDamage(
   target.hp = Math.max(0, target.hp - dmg);
   target.vx += (kbX * shieldMult * (flankTag === "BLOCK" ? 0.55 : 1.0)) / Math.max(0.7, target.stats.mass);
   target.vz += (kbZ * shieldMult * (flankTag === "BLOCK" ? 0.55 : 1.0)) / Math.max(0.7, target.stats.mass);
+  // Angular spin impulse on side-swipes & heavy hits (Physics for Game Developers)
+  if (attacker) {
+    const fwdX = Math.cos(target.angle);
+    const fwdZ = Math.sin(target.angle);
+    const rx = (attacker.x - target.x) * 0.45;
+    const rz = (attacker.z - target.z) * 0.45;
+    const torque = (rx * kbZ - rz * kbX) / Math.max(0.8, target.stats.mass * 1.4);
+    const bias = Math.abs(fwdX * kbZ - fwdZ * kbX) * 0.08 * (torque >= 0 ? 1 : -1);
+    target.spinVel = Math.max(-9.5, Math.min(9.5, (target.spinVel ?? 0) + (torque * 0.14 + bias) * shieldMult));
+  }
   // Subtle physical spin-kick torque on side impacts
   if (isHeavy) {
     target.angle += (Math.random() - 0.5) * 0.32;
@@ -975,6 +985,12 @@ export function stepSimulation(
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
       bot.angle += diff * Math.min(1, dt * 13);
+      if (bot.spinVel && Math.abs(bot.spinVel) > 0.02) {
+        bot.angle += bot.spinVel * dt;
+        bot.spinVel *= Math.exp(-6.5 * dt);
+      } else {
+        bot.spinVel = 0;
+      }
 
       // Dash (with brief deflect frames!)
       if (input.dash && bot.dashCd <= 0) {
@@ -1766,17 +1782,31 @@ export function stepSimulation(
     if (exploded || m.life <= 0) state.mines.splice(i, 1);
   }
 
-  // Update projectiles — blocked by arena PILLARS, CRATES, WALLS, and BOTS (never pass through solid assets!)
+  // Update projectiles with swept segment-vs-circle collision (zero tunneling on fast railgun/rockets!)
+  const segDistSq = (ax: number, az: number, bx: number, bz: number, px: number, pz: number): number => {
+    const abx = bx - ax;
+    const abz = bz - az;
+    const abLenSq = abx * abx + abz * abz;
+    if (abLenSq < 1e-6) return (px - ax) * (px - ax) + (pz - az) * (pz - az);
+    const t = Math.max(0, Math.min(1, ((px - ax) * abx + (pz - az) * abz) / abLenSq));
+    const cx = ax + abx * t;
+    const cz = az + abz * t;
+    return (px - cx) * (px - cx) + (pz - cz) * (pz - cz);
+  };
+
   for (let i = state.projectiles.length - 1; i >= 0; i--) {
     const p = state.projectiles[i];
+    const prevX = p.x;
+    const prevZ = p.z;
     p.life -= dt;
     p.x += p.vx * dt;
     p.z += p.vz * dt;
     let hit = false;
 
-    // 1. Solid Bumper Pillar collision!
+    // 1. Solid Bumper Pillar collision (swept)!
     for (const pl of state.pillars) {
-      if (Math.hypot(pl.x - p.x, pl.z - p.z) < pl.radius + 0.35) {
+      const rr = pl.radius + 0.35;
+      if (segDistSq(prevX, prevZ, p.x, p.z, pl.x, pl.z) < rr * rr) {
         events.push({ type: "ringWave", x: p.x, z: p.z, color: p.color, maxRadius: 2.2 });
         events.push({ type: "sparks", x: p.x, y: 0.75, z: p.z, color: p.color, count: 10, speed: 6 });
         events.push({ type: "soundEvent", cue: "hit_light" });
@@ -1785,11 +1815,12 @@ export function stepSimulation(
       }
     }
 
-    // 2. Solid Scrap / Mystery Crate collision (smashes crate open!)
+    // 2. Solid Scrap / Mystery Crate collision (swept — smashes crate open!)
     if (!hit) {
       for (const c of state.crates) {
         if (!c.alive) continue;
-        if (Math.hypot(c.x - p.x, c.z - p.z) < c.radius + 0.4) {
+        const rr = c.radius + 0.4;
+        if (segDistSq(prevX, prevZ, p.x, p.z, c.x, c.z) < rr * rr) {
           c.alive = false;
           c.respawnTimer = 11;
           events.push({ type: "burstDebris", botId: c.id, x: c.x, y: 0.5, z: c.z, color: p.color });
@@ -1806,11 +1837,12 @@ export function stepSimulation(
       hit = true;
     }
 
-    // 4. Bot collision + explosive splash shockwave
+    // 4. Bot collision (swept!) + explosive splash shockwave
     if (!hit) {
       for (const bot of state.bots) {
         if (!bot.alive || bot.id === p.ownerId) continue;
-        if (Math.hypot(bot.x - p.x, bot.z - p.z) < bot.radius + 0.45) {
+        const rr = bot.radius + 0.45;
+        if (segDistSq(prevX, prevZ, p.x, p.z, bot.x, bot.z) < rr * rr) {
           const owner = state.bots.find((b) => b.id === p.ownerId) ?? null;
           const speed = Math.hypot(p.vx, p.vz) || 1;
           applyDamage(

@@ -139,6 +139,7 @@ export interface BotState {
   vy: number;
   vz: number;
   angle: number;
+  spinVel?: number;
   radius: number;
   hp: number;
   maxHp: number;

@@ -252,8 +252,9 @@ function refreshDynamicEnvMap(): void {
 const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 260);
 camera.position.set(0, 14, 18);
 
-// BloodStudio 3-point stadium rig: lower hemi fill so shadows sculpt form, crisp 2048 key + strong cyan rim
-scene.add(new THREE.HemisphereLight(0xffe9c7, 0x101c2e, 0.48));
+// BloodStudio 3-point stadium rig: per-arena mood presets updated dynamically in switchArena()
+const hemiLight = new THREE.HemisphereLight(0xffe9c7, 0x101c2e, 0.48);
+scene.add(hemiLight);
 const sun = new THREE.DirectionalLight(0xffe1ad, 1.95);
 sun.position.set(14, 26, 12);
 sun.castShadow = true;
@@ -271,6 +272,34 @@ scene.add(sun.target);
 const rim = new THREE.DirectionalLight(0x22d8ff, 0.98);
 rim.position.set(-16, 11, -16);
 scene.add(rim);
+
+const ARENA_LIGHT_MOODS: Record<
+  ArenaId,
+  { key: number; keyInt: number; rim: number; rimInt: number; hemiSky: number; hemiGround: number; fog: number; fogNear: number; fogFar: number }
+> = {
+  mumbai_dockyard: { key: 0xffd699, keyInt: 2.0, rim: 0x1ad1ff, rimInt: 1.0, hemiSky: 0xffe9c7, hemiGround: 0x101c2e, fog: 0x0b1524, fogNear: 68, fogFar: 185 },
+  thar_scraplands: { key: 0xffcf8a, keyInt: 2.35, rim: 0xf59e0b, rimInt: 0.72, hemiSky: 0xffdfad, hemiGround: 0x3b2214, fog: 0x3a2114, fogNear: 52, fogFar: 155 },
+  jaipur_stepwell: { key: 0xffb870, keyInt: 2.15, rim: 0x60a5fa, rimInt: 0.88, hemiSky: 0xffe4c4, hemiGround: 0x2b1d24, fog: 0x241820, fogNear: 58, fogFar: 170 },
+  hyderabad_neon: { key: 0xe0b0ff, keyInt: 1.55, rim: 0x00f0ff, rimInt: 1.48, hemiSky: 0xd8b4fe, hemiGround: 0x0c0a24, fog: 0x0d091f, fogNear: 58, fogFar: 175 },
+  ladakh_glacier: { key: 0xe6f7ff, keyInt: 2.2, rim: 0x5eead4, rimInt: 1.12, hemiSky: 0xdcf4ff, hemiGround: 0x163147, fog: 0x122638, fogNear: 58, fogFar: 178 },
+  sundarbans_mud: { key: 0xd9f0c7, keyInt: 1.78, rim: 0x34d399, rimInt: 0.78, hemiSky: 0xcff5d8, hemiGround: 0x12241b, fog: 0x0f1f19, fogNear: 46, fogFar: 138 },
+  varanasi_ghat: { key: 0xffcb6b, keyInt: 2.08, rim: 0x818cf8, rimInt: 0.92, hemiSky: 0xffe1a8, hemiGround: 0x1d162c, fog: 0x1a1326, fogNear: 54, fogFar: 162 },
+};
+
+function applyArenaLightingMood(arenaId: ArenaId): void {
+  const m = ARENA_LIGHT_MOODS[arenaId] ?? ARENA_LIGHT_MOODS.mumbai_dockyard;
+  sun.color.setHex(m.key);
+  sun.intensity = m.keyInt;
+  rim.color.setHex(m.rim);
+  rim.intensity = m.rimInt;
+  hemiLight.color.setHex(m.hemiSky);
+  hemiLight.groundColor.setHex(m.hemiGround);
+  if (scene.fog instanceof THREE.Fog) {
+    scene.fog.color.setHex(m.fog);
+    scene.fog.near = m.fogNear;
+    scene.fog.far = m.fogFar;
+  }
+}
 
 // Selective Half-Res Bloom + BloodStudio Grade Pass (subtle vignette + dither grain + capped impact flash)
 const composer = new EffectComposer(renderer);
@@ -324,6 +353,7 @@ const gradePass = new ShaderPass({
 composer.addPass(gradePass);
 
 let arena = buildArena(save.arena);
+applyArenaLightingMood(save.arena);
 scene.add(arena.group);
 
 const aimReticle = new THREE.Mesh(
@@ -658,6 +688,7 @@ function switchArena(nextArena: ArenaId): void {
   scene.remove(arena.group);
   arena = buildArena(nextArena);
   scene.add(arena.group);
+  applyArenaLightingMood(nextArena);
   refreshDynamicEnvMap();
   refreshHeader();
   persistSave(save);
@@ -671,6 +702,14 @@ function applyStatBars(loadout: BotLoadout): void {
   statSpeedEl.style.width = `${Math.min(100, (s.speed / 16) * 100)}%`;
   statPowerEl.style.width = `${Math.min(100, (s.damage / 1.8) * 100)}%`;
   statWeightEl.style.width = `${Math.min(100, (s.mass / 1.85) * 100)}%`;
+  const cur = computeStats(save.loadout);
+  const dHp = Math.round(s.maxHp - cur.maxHp);
+  const dSpd = +(s.speed - cur.speed).toFixed(1);
+  const dPow = +(s.damage - cur.damage).toFixed(2);
+  const fmt = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+  statHpEl.title = `${Math.round(s.maxHp)} HP${dHp !== 0 ? ` (${fmt(dHp)})` : ""}`;
+  statSpeedEl.title = `${s.speed.toFixed(1)} SPD${dSpd !== 0 ? ` (${fmt(dSpd)})` : ""}`;
+  statPowerEl.title = `${s.damage.toFixed(2)} PWR${dPow !== 0 ? ` (${fmt(dPow)})` : ""}`;
 }
 
 function attachStatHoverPreview(btn: HTMLButtonElement, patch: Partial<BotLoadout>): void {
@@ -695,12 +734,22 @@ let dmgFlashTimer = 0;
 let hullSmokeAccum = 0;
 let activeModeLabel: string | undefined;
 
+const ARENA_SHAPE_SVG: Record<ArenaId, string> = {
+  mumbai_dockyard: `<svg class="arena-ico" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="3"/></svg>`,
+  thar_scraplands: `<svg class="arena-ico" viewBox="0 0 24 24"><polygon points="12,2 21,7 21,17 12,22 3,17 3,7"/></svg>`,
+  jaipur_stepwell: `<svg class="arena-ico" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1.5"/></svg>`,
+  hyderabad_neon: `<svg class="arena-ico" viewBox="0 0 24 24"><polygon points="8,2 16,2 22,8 22,16 16,22 8,22 2,16 2,8"/></svg>`,
+  ladakh_glacier: `<svg class="arena-ico" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="6"/></svg>`,
+  sundarbans_mud: `<svg class="arena-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/></svg>`,
+  varanasi_ghat: `<svg class="arena-ico" viewBox="0 0 24 24"><polygon points="12,2 22,12 12,22 2,12"/></svg>`,
+};
+
 function renderArenaPicker(): void {
   menuArenaGridEl.innerHTML = "";
   for (const a of ARENA_LIST) {
     const btn = document.createElement("button");
     btn.className = `arena-chip${save.arena === a.id ? " active" : ""}`;
-    btn.innerHTML = `<strong>${a.short}</strong><span>${a.terrain}</span>`;
+    btn.innerHTML = `${ARENA_SHAPE_SVG[a.id]}<div><strong>${a.short}</strong><span>${a.terrain}</span></div>`;
     btn.onclick = () => {
       sound.unlock();
       switchArena(a.id);
