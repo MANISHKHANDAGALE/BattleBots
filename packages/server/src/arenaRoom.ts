@@ -27,6 +27,7 @@ interface ConnectedPlayer {
   botId: string | null;
   latestInput: BotInput;
   lastSeq: number;
+  ready: boolean;
 }
 
 const DEFAULT_LOADOUT: BotLoadout = {
@@ -111,8 +112,18 @@ export class JugaadArenaRoom extends Room {
       this.broadcast("events", events);
     });
 
-    this.onMessage("start_now", () => {
-      if (!this.matchStarted) this.startMatchWithBackfill();
+    this.onMessage("toggle_ready", (client) => {
+      const p = this.players.get(client.sessionId);
+      if (!p || this.matchStarted) return;
+      p.ready = !p.ready;
+      this.broadcastLobbyState();
+    });
+
+    this.onMessage("start_now", (client) => {
+      const host = Array.from(this.players.values())[0];
+      if (!host || host.sessionId !== client.sessionId) return;
+      // Humans-only multiplayer: require at least 2 real players!
+      if (!this.matchStarted && this.players.size >= 2) this.startMatchWithBackfill();
     });
 
     this.onMessage("rematch", () => {
@@ -122,15 +133,9 @@ export class JugaadArenaRoom extends Room {
         this.simInterval = null;
       }
       this.matchStarted = false;
-      this.startMatchWithBackfill();
+      if (this.players.size >= 2) this.startMatchWithBackfill();
+      else this.broadcastLobbyState();
     });
-
-    // Quick Play: 10s lobby window so real players reliably match together before AI backfill
-    if (this.mode === "quick") {
-      this.backfillTimer = setTimeout(() => {
-        if (!this.matchStarted) this.startMatchWithBackfill();
-      }, 10000);
-    }
   }
 
   public onJoin(client: Client, options: JoinOptions): void {
@@ -151,23 +156,38 @@ export class JugaadArenaRoom extends Room {
       botId: null,
       latestInput: { ...EMPTY_INPUT },
       lastSeq: 0,
+      ready: this.players.size === 0,
     });
 
-    this.broadcast("lobby", {
-      roomId: this.roomId,
-      inviteCode: this.inviteCode,
-      mode: this.mode,
-      playerCount: this.players.size,
-      maxPlayers: this.maxClients,
-    });
+    this.broadcastLobbyState();
 
     if (this.players.size >= this.maxClients && !this.matchStarted) {
       this.startMatchWithBackfill();
     }
   }
 
+  private broadcastLobbyState(): void {
+    const list = Array.from(this.players.values());
+    this.broadcast("lobby", {
+      roomId: this.roomId,
+      inviteCode: this.inviteCode,
+      mode: this.mode,
+      arenaId: this.arenaId,
+      playerCount: list.length,
+      maxPlayers: this.maxClients,
+      players: list.map((p, idx) => ({
+        sessionId: p.sessionId,
+        name: p.name,
+        body: p.loadout.body,
+        ready: p.ready,
+        isHost: idx === 0,
+      })),
+    });
+  }
+
   public onLeave(client: Client): void {
     this.players.delete(client.sessionId);
+    if (!this.matchStarted) this.broadcastLobbyState();
   }
 
   private startMatchWithBackfill(): void {
@@ -197,10 +217,8 @@ export class JugaadArenaRoom extends Room {
       p.botId = bot.id;
     });
 
-    // Private Multiplayer Rooms = HUMANS ONLY (zero unwanted AI bots in 1v1 / friend matches!)
-    if (this.mode === "private" && joined.length >= 1) {
-      this.sim.bots = this.sim.bots.slice(0, joined.length);
-    }
+    // ALL Multiplayer Rooms (Quick Play & Private) = HUMANS ONLY — ZERO AI bots!
+    this.sim.bots = this.sim.bots.slice(0, Math.max(1, joined.length));
 
     this.setMetadata({
       mode: this.mode,

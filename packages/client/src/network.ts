@@ -12,8 +12,25 @@ import type {
 const DEFAULT_WS_URL = "ws://localhost:2567";
 const DEFAULT_HTTP_URL = "http://localhost:2567";
 
+export interface LobbyPlayerInfo {
+  sessionId: string;
+  name: string;
+  body: string;
+  ready: boolean;
+  isHost: boolean;
+}
+
+export interface LobbyInfo {
+  inviteCode: string;
+  mode?: "quick" | "private";
+  arenaId?: ArenaId;
+  playerCount: number;
+  maxPlayers: number;
+  players?: LobbyPlayerInfo[];
+}
+
 export interface OnlineCallbacks {
-  onLobby?: (info: { inviteCode: string; playerCount: number; maxPlayers: number }) => void;
+  onLobby?: (info: LobbyInfo) => void;
   onMatchStart?: (payload: {
     inviteCode: string;
     state: SimulationState;
@@ -140,6 +157,12 @@ export class NetworkClient {
   public startNow(): void {
     if (this.room && this.connected) {
       this.room.send("start_now");
+    }
+  }
+
+  public toggleReady(): void {
+    if (this.room && this.connected) {
+      this.room.send("toggle_ready");
     }
   }
 

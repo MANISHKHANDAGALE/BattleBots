@@ -152,6 +152,7 @@
           <input id="room-code-input" class="code-input flex-1" maxlength="4" placeholder="JUG7" />
           <button id="join-room-btn" class="secondary-btn small-btn">JOIN CODE</button>
         </div>
+        <div id="mp-server-msg" class="mp-server-msg hidden"></div>
 
         <div class="panel-label">DAILY SEEDED CHALLENGE</div>
         <div class="room-row">
@@ -159,6 +160,30 @@
           <button id="daily-btn" class="secondary-btn small-btn">PLAY DAILY</button>
         </div>
         <div id="lb-list" class="scoreboard compact-lb"></div>
+      </div>
+    </section>
+
+    <!-- HUMANS-ONLY MULTIPLAYER LOBBY / ROOM SCREEN -->
+    <section id="lobby-modal" class="overlay modal-backdrop hidden">
+      <div class="byow-card wide-card">
+        <div class="byow-head">
+          <div>
+            <div class="panel-label" id="lobby-mode-label">HUMANS ONLY • NO AI BOTS</div>
+            <h2 class="byow-title">ROOM <span id="lobby-code" class="lobby-code-accent">----</span></h2>
+          </div>
+          <button id="lobby-copy-btn" class="secondary-btn small-btn">COPY CODE</button>
+        </div>
+        <div class="lobby-meta">
+          <span id="lobby-arena-name">MUMBAI DOCKYARD</span>
+          <span id="lobby-count">1 / 4 PLAYERS</span>
+        </div>
+        <div id="lobby-roster" class="lobby-roster"></div>
+        <div class="lobby-hint" id="lobby-hint">Waiting for at least 2 real players to start...</div>
+        <div class="go-actions lobby-actions">
+          <button id="lobby-leave-btn" class="secondary-btn small-btn">LEAVE</button>
+          <button id="lobby-ready-btn" class="secondary-btn small-btn">READY</button>
+          <button id="lobby-start-btn" class="cta-btn small" disabled>START MATCH</button>
+        </div>
       </div>
     </section>
 

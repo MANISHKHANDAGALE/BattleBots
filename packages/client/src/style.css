@@ -1847,3 +1847,98 @@ button:focus-visible, input:focus-visible {
 .code-input:focus {
   border-color: var(--hw-gold);
 }
+
+/* === HUMANS-ONLY MULTIPLAYER LOBBY / ROOM SCREEN === */
+.mp-server-msg {
+  margin: 6px 0 8px;
+  padding: 9px 11px;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 90, 54, 0.45);
+  border-left: 3px solid #ff5a36;
+  background: rgba(255, 90, 54, 0.1);
+  color: #ffd5cc;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.lobby-code-accent {
+  color: var(--hw-gold);
+  letter-spacing: 0.16em;
+  font-variant-numeric: tabular-nums;
+}
+.lobby-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  color: var(--hw-dim);
+  padding: 6px 0 10px;
+  border-bottom: 1px solid var(--hw-line);
+  margin-bottom: 10px;
+}
+.lobby-roster {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.lobby-slot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 2px;
+  border: 1px solid var(--hw-line);
+  background: rgba(255, 255, 255, 0.025);
+  font-size: 12px;
+}
+.lobby-slot.filled.is-me {
+  border-color: var(--hw-gold);
+  background: rgba(255, 178, 77, 0.1);
+}
+.lobby-slot.empty {
+  border-style: dashed;
+  color: rgba(226, 232, 240, 0.36);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+}
+.lobby-slot-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lobby-slot-name span {
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  color: var(--hw-dim);
+}
+.lobby-slot-badges {
+  display: flex;
+  gap: 5px;
+}
+.lb-badge {
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 3px 6px;
+  border-radius: 2px;
+}
+.lb-badge.host { background: rgba(255, 178, 77, 0.22); color: #ffb24d; border: 1px solid rgba(255, 178, 77, 0.5); }
+.lb-badge.ready { background: rgba(46, 204, 113, 0.2); color: #4ade80; border: 1px solid rgba(46, 204, 113, 0.45); }
+.lb-badge.wait { background: rgba(148, 163, 184, 0.14); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.3); }
+.lobby-hint {
+  font-size: 11px;
+  color: var(--hw-dim);
+  margin-bottom: 12px;
+  text-align: center;
+}
+.lobby-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+#lobby-start-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  filter: grayscale(0.5);
+}

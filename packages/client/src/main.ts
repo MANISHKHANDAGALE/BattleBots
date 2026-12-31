@@ -1432,17 +1432,85 @@ function enterOnlineMatch(payload: {
   sound.startBgm();
 }
 
+const lobbyModalEl = document.getElementById("lobby-modal") as HTMLElement;
+const lobbyModeLabelEl = document.getElementById("lobby-mode-label")!;
+const lobbyCodeEl = document.getElementById("lobby-code")!;
+const lobbyArenaNameEl = document.getElementById("lobby-arena-name")!;
+const lobbyCountEl = document.getElementById("lobby-count")!;
+const lobbyRosterEl = document.getElementById("lobby-roster")!;
+const lobbyHintEl = document.getElementById("lobby-hint")!;
+const lobbyStartBtn = document.getElementById("lobby-start-btn") as HTMLButtonElement;
+const lobbyReadyBtn = document.getElementById("lobby-ready-btn") as HTMLButtonElement;
+const lobbyLeaveBtn = document.getElementById("lobby-leave-btn") as HTMLButtonElement;
+const lobbyCopyBtn = document.getElementById("lobby-copy-btn") as HTMLButtonElement;
+const mpServerMsgEl = document.getElementById("mp-server-msg")!;
+
+let activeLobbyCode = "";
+
+lobbyCopyBtn.addEventListener("click", () => {
+  if (!activeLobbyCode) return;
+  navigator.clipboard?.writeText(activeLobbyCode).catch(() => {});
+  lobbyCopyBtn.textContent = "COPIED!";
+  setTimeout(() => { lobbyCopyBtn.textContent = "COPY CODE"; }, 1200);
+});
+lobbyReadyBtn.addEventListener("click", () => network.toggleReady());
+lobbyStartBtn.addEventListener("click", () => network.startNow());
+lobbyLeaveBtn.addEventListener("click", () => {
+  network.disconnect();
+  lobbyModalEl.classList.add("hidden");
+  menuUI.classList.remove("hidden");
+  netStatusEl.classList.add("hidden");
+});
+
 async function tryOnlineJoin(mode: "quick" | "private", code?: string): Promise<void> {
-  mpModal.classList.add("hidden");
-  showNetStatus(mode === "private" ? `JOINING ROOM ${code}...` : "FINDING PLAYERS (10s)...");
+  mpServerMsgEl.classList.add("hidden");
+  mpServerMsgEl.textContent = "";
+  showNetStatus(mode === "private" ? `CONNECTING TO ROOM ${code}...` : "SEARCHING GLOBAL MATCHMAKING...");
   const ok = await network.connectArena(mode, save.playerName, save.loadout, code, {
-    onLobby: (info) =>
-      showNetStatus(
-        mode === "private"
-          ? `ROOM ${info.inviteCode} • ${info.playerCount}/${info.maxPlayers} HUMANS (click to start)`
-          : `QUICK ROOM • ${info.playerCount}/${info.maxPlayers} PLAYERS — waiting for rivals...`
-      ),
+    onLobby: (info) => {
+      mpModal.classList.add("hidden");
+      menuUI.classList.add("hidden");
+      lobbyModalEl.classList.remove("hidden");
+      activeLobbyCode = info.inviteCode;
+      lobbyCodeEl.textContent = info.inviteCode;
+      lobbyModeLabelEl.textContent =
+        mode === "private" ? "PRIVATE ROOM • HUMANS ONLY" : "GLOBAL MATCHMAKING • HUMANS ONLY";
+      const arenaMeta = ARENA_LIST.find((a) => a.id === (info.arenaId ?? save.arena));
+      lobbyArenaNameEl.textContent = arenaMeta?.name ?? "MUMBAI DOCKYARD";
+      lobbyCountEl.textContent = `${info.playerCount} / ${info.maxPlayers} PLAYERS`;
+
+      const list = info.players ?? [];
+      lobbyRosterEl.innerHTML = "";
+      for (let i = 0; i < info.maxPlayers; i++) {
+        const slot = list[i];
+        const row = document.createElement("div");
+        if (slot) {
+          row.className = `lobby-slot filled${slot.sessionId === network.sessionId ? " is-me" : ""}`;
+          row.innerHTML = `
+            <div class="lobby-slot-name"><strong>${slot.name}</strong><span>${slot.body.toUpperCase()}</span></div>
+            <div class="lobby-slot-badges">
+              ${slot.isHost ? `<em class="lb-badge host">HOST</em>` : ""}
+              <em class="lb-badge ${slot.ready ? "ready" : "wait"}">${slot.ready ? "READY" : "WAITING"}</em>
+            </div>`;
+        } else {
+          row.className = "lobby-slot empty";
+          row.innerHTML = `<span>SLOT ${i + 1} — WAITING FOR REAL PLAYER...</span>`;
+        }
+        lobbyRosterEl.appendChild(row);
+      }
+
+      const amHost = list.length > 0 && list[0].sessionId === network.sessionId;
+      lobbyStartBtn.disabled = !(amHost && info.playerCount >= 2);
+      lobbyStartBtn.style.display = amHost ? "" : "none";
+      lobbyHintEl.textContent =
+        info.playerCount < 2
+          ? "Share the room code — match starts with 2+ real players (no AI bots!)."
+          : amHost
+          ? "Ready! Press START MATCH to begin."
+          : "Waiting for host to start the match...";
+    },
     onMatchStart: (payload) => {
+      lobbyModalEl.classList.add("hidden");
       netStatusEl.classList.add("hidden");
       enterOnlineMatch(payload);
     },
@@ -1463,12 +1531,16 @@ async function tryOnlineJoin(mode: "quick" | "private", code?: string): Promise<
     },
     onDisconnect: () => {
       myBotId = null;
-      showNetStatus("DISCONNECTED — OFFLINE MODE");
+      lobbyModalEl.classList.add("hidden");
+      showNetStatus("DISCONNECTED FROM MULTIPLAYER SERVER");
     },
   }, save.arena);
   if (!ok) {
-    showNetStatus("SERVER OFFLINE — STARTING AI MATCH");
-    startMatch(save.loadout, code || undefined);
+    // NEVER silently match with AI bots when the user requested real Multiplayer!
+    netStatusEl.classList.add("hidden");
+    mpServerMsgEl.textContent =
+      "Live multiplayer server is offline. GitHub Pages only hosts static files — deploy packages/server (e.g. Render) and set VITE_SERVER_URL to enable real player matchmaking.";
+    mpServerMsgEl.classList.remove("hidden");
   }
 }
 
