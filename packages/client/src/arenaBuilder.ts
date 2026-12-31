@@ -1111,6 +1111,75 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
     });
   }
 
+  // === PHASE 1: BATTLEBOX KICKPLATE PERIMETER (16 bays + 4 corner ricochet bumpers) ===
+  const bayCount = 16;
+  const bayR = DEFAULT_REMOTE_CONFIG.arenaRadius + 0.52;
+  for (let i = 0; i < bayCount; i++) {
+    const a = (i / bayCount) * Math.PI * 2;
+    loadGlbPart("arena/arena_wall_bay", { __accent: arenaTheme.hazardColor }, (bay) => {
+      bay.position.set(Math.cos(a) * bayR, 0, Math.sin(a) * bayR);
+      bay.rotation.y = -a;
+      bay.scale.set(1.0, 1.0, 1.52);
+      group.add(bay);
+    });
+  }
+  const cornerR = DEFAULT_REMOTE_CONFIG.arenaRadius - 0.15;
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    loadGlbPart("arena/arena_corner_bumper", { __accent: arenaTheme.hazardColor }, (bumper) => {
+      bumper.position.set(Math.cos(a) * cornerR, 0, Math.sin(a) * cornerR);
+      bumper.rotation.y = -a;
+      group.add(bumper);
+    });
+  }
+
+  // === PHASE 2A: 4 COLOR-CODED STARTING SQUARES (flush polygonOffset decals) ===
+  const startColors = [0xef4444, 0x3b82f6, 0xf59e0b, 0x06b6d4];
+  const spawnR = 10.5;
+  for (let i = 0; i < 4; i++) {
+    const a = Math.PI * 0.5 + (i * Math.PI) / 2;
+    const padBorder = new THREE.Mesh(
+      new THREE.RingGeometry(1.18, 1.48, 4),
+      new THREE.MeshBasicMaterial({
+        color: startColors[i],
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.62,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      })
+    );
+    padBorder.rotation.x = -Math.PI / 2;
+    padBorder.rotation.z = Math.PI / 4;
+    padBorder.position.set(Math.cos(a) * spawnR, 0.035, Math.sin(a) * spawnR);
+    group.add(padBorder);
+  }
+
+  // === PHASE 2B: BIOME OUTER TERRAIN SKIRT (r=24..95m so no arena floats in a void!) ===
+  const skirtGeo = new THREE.RingGeometry(DEFAULT_REMOTE_CONFIG.arenaRadius + 0.6, 98, 48, 10);
+  skirtGeo.rotateX(-Math.PI / 2);
+  const posAttr = skirtGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < posAttr.count; i++) {
+    const vx = posAttr.getX(i);
+    const vz = posAttr.getZ(i);
+    const dist = Math.hypot(vx, vz);
+    const t = Math.max(0, Math.min(1, (dist - (DEFAULT_REMOTE_CONFIG.arenaRadius + 1.5)) / 42));
+    const amp = arenaId === "thar_scraplands" ? 5.8 : arenaId === "ladakh_glacier" ? 7.2 : arenaId === "sundarbans_mud" ? 2.4 : 1.6;
+    const h = -0.35 + t * (fbm2D(vx * 0.045, vz * 0.045) - 0.35) * amp;
+    posAttr.setY(i, h);
+  }
+  skirtGeo.computeVertexNormals();
+  const skirtMesh = new THREE.Mesh(
+    skirtGeo,
+    new THREE.MeshStandardMaterial({
+      color: arenaTheme.floorOuter,
+      roughness: arenaId === "ladakh_glacier" ? 0.55 : arenaId === "hyderabad_neon" ? 0.38 : 0.88,
+      metalness: arenaId === "mumbai_dockyard" || arenaId === "hyderabad_neon" ? 0.25 : 0.05,
+    })
+  );
+  skirtMesh.receiveShadow = true;
+  group.add(skirtMesh);
+
   const padMeshes = new Map<string, THREE.Group>();
   const pillarMeshes = new Map<string, THREE.Group>();
   const crateMeshes = new Map<string, THREE.Mesh>();
