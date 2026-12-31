@@ -612,9 +612,14 @@ function applyDamage(
     }
   }
 
-  // Fair AI damage scaling so 3-bot Knockout stays exciting & winnable!
+  // Fair AI damage scaling + Anti-range-spam Rock-Paper-Scissors counterplay (+18% close-range damage vs dual-ranged bots!)
+  const isTargetDualRanged =
+    ["twin_blasters", "harpoon_spear", "shock_cannon"].includes(target.loadout.front) &&
+    ["agni_rocket", "vajra_mortar", "railgun_lance", "plasma_repeater", "acid_lobber"].includes(target.loadout.upper);
+  const closeCounterMult =
+    isTargetDualRanged && attacker && Math.hypot(attacker.x - target.x, attacker.z - target.z) < 4.4 ? 1.18 : 1.0;
   const fairnessMult = attacker && !attacker.isPlayer && target.isPlayer ? 0.72 : 1.0;
-  const dmg = Math.max(1, Math.round(amount * shieldMult * armorMult * fairnessMult));
+  const dmg = Math.max(1, Math.round(amount * shieldMult * armorMult * fairnessMult * closeCounterMult));
   target.hp = Math.max(0, target.hp - dmg);
   target.vx += (kbX * shieldMult * (flankTag === "BLOCK" ? 0.55 : 1.0)) / Math.max(0.7, target.stats.mass);
   target.vz += (kbZ * shieldMult * (flankTag === "BLOCK" ? 0.55 : 1.0)) / Math.max(0.7, target.stats.mass);
@@ -1216,11 +1221,16 @@ export function stepSimulation(
         }
       }
 
-      // Primary Attack (Upper + Front weapon)
+      // Primary Attack (Upper + Front weapon) — anti-range-spam power-bus balance!
       if (input.attack && bot.attackCd <= 0) {
         const upper = UPPER_PARTS[bot.loadout.upper];
         const cw = bot.loadout.upper === "byow_custom" ? bot.loadout.customWeapon : undefined;
-        bot.attackCd = (cw ? cw.cooldown : upper.cooldown) * (bot.overdriveTimer > 0 ? 0.72 : 1);
+        const RANGED_FRONT = new Set(["twin_blasters", "harpoon_spear", "shock_cannon", "flame_plow"]);
+        const RANGED_UPPER = new Set(["agni_rocket", "vajra_mortar", "railgun_lance", "plasma_repeater", "acid_lobber"]);
+        const isDualRanged = RANGED_FRONT.has(bot.loadout.front) && RANGED_UPPER.has(bot.loadout.upper);
+        const rangedBusMult = isDualRanged ? 0.78 : 1.0;
+        const rangedCdMult = isDualRanged ? 1.32 : 1.0;
+        bot.attackCd = (cw ? cw.cooldown : upper.cooldown) * rangedCdMult * (bot.overdriveTimer > 0 ? 0.72 : 1);
         bot.attackAnimTimer = 0.28;
 
         const dirX = Math.cos(bot.angle);
@@ -1240,9 +1250,9 @@ export function stepSimulation(
               z: bot.z + dirZ * (bot.radius + 0.5) + rz,
               vx: dirX * 22,
               vz: dirZ * 22,
-              life: 0.85,
-              damage: 7 * bot.stats.damage,
-              knockback: 4.5,
+              life: 0.78,
+              damage: 6.2 * bot.stats.damage * rangedBusMult,
+              knockback: 3.8,
               color: "#38d9f5",
             });
           }
@@ -1253,11 +1263,11 @@ export function stepSimulation(
             x: bot.x + dirX * (bot.radius + 0.65),
             y: 0.7,
             z: bot.z + dirZ * (bot.radius + 0.65),
-            vx: dirX * 28,
-            vz: dirZ * 28,
-            life: 1.25,
-            damage: 14 * bot.stats.damage,
-            knockback: 12 * bot.stats.knockback,
+            vx: dirX * 26,
+            vz: dirZ * 26,
+            life: 1.1,
+            damage: 12.5 * bot.stats.damage * rangedBusMult,
+            knockback: 11 * bot.stats.knockback,
             color: "#ffd166",
           });
         } else if (fId === "flame_plow") {
