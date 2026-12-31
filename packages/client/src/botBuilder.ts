@@ -1716,7 +1716,8 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     // while keeping frontGroup, upperGroup, SIDE, BACK, visor/effects LIVE!
     const frontIdx = bodyGroup.children.indexOf(frontGroup);
     loadGlbPart(`chassis/${modChassisName}`, { __accent: livery.primary }, (glbChassis) => {
-      rig.hasGlb = true;
+      // Do NOT set rig.hasGlb = true here! glbChassis lives INSIDE bodyGroup,
+      // and syncBotRig() hides bodyGroup when rig.hasGlb is true (caused invisible bots in battle!).
       for (let i = 0; i < frontIdx; i++) {
         const c = bodyGroup.children[i];
         if (c) c.visible = false;

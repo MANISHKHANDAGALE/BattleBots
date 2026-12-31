@@ -702,7 +702,10 @@ function renderArenaPicker(): void {
 function renderGarageOptions(): void {
 
   bodyOptionsEl.innerHTML = "";
+  // Only show clean Bloodshot modular chassis in the Garage (hide old legacy un-revamped hulls!)
+  const CLEAN_BLOODSHOT_BODIES = new Set<string>(["lohar", "baagh", "gajraj", "mayura", "toofan"]);
   for (const part of BODY_LIST) {
+    if (!CLEAN_BLOODSHOT_BODIES.has(part.id)) continue;
     const owned = save.unlockedBodies.includes(part.id);
     const cost = part.cost ?? 0;
     const btn = document.createElement("button");
