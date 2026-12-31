@@ -150,7 +150,7 @@ export const FRONT_PARTS: Record<FrontId, PartDef<FrontId>> = {
   phatak_wedge: {
     id: "phatak_wedge",
     name: "Phatak Wedge",
-    tagline: "Flip & Ring-Out ramp",
+    tagline: "Flip & Wall-Slam ramp",
     hpBonus: 0,
     speedBonus: 1.4,
     massBonus: -0.05,
@@ -612,7 +612,7 @@ export function computeStats(loadout: BotLoadout): ComputedStats {
 
 export const STRINGS = {
   en: {
-    tagline: "Mumbai Dockyard • 4-Bot Physics Knockout • Burst KO & Ring-Out",
+    tagline: "7 Unique Stadiums • 4-Bot Physics Knockout • Burst KO & Wall Slam",
     launchHint: "HIT SPACE / CLICK IN GOLD ZONE!",
     perfect: "OVERCLOCK! CHALA!",
     good: "GOOD LAUNCH!",
@@ -627,7 +627,7 @@ export const STRINGS = {
     defeat: "KNOCKED OUT!",
   },
   hi: {
-    tagline: "Mumbai Dockyard • 4-Bot Jugaad Fight • Burst KO & Ring-Out",
+    tagline: "7 Unique Stadiums • 4-Bot Jugaad Fight • Burst KO & Wall Slam",
     launchHint: "GOLD ZONE MEIN SPACE / CLICK DABAO!",
     perfect: "EKDUM KADAK! CHALA!",
     good: "BADHIYA START!",

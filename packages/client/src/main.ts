@@ -1481,7 +1481,7 @@ async function refreshLeaderboard(): Promise<void> {
   lbListEl.innerHTML = `<div class="score-row"><span>Loading daily rankings...</span></div>`;
   const data = await network.fetchDailyLeaderboard();
   if (!data.leaderboard.length) {
-    lbListEl.innerHTML = `<div class="score-row"><span>No scores yet (run npm run dev:server)</span></div>`;
+    lbListEl.innerHTML = `<div class="score-row muted-row"><span>No daily scores yet — set the first record!</span></div>`;
     return;
   }
   lbListEl.innerHTML = data.leaderboard
