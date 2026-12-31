@@ -3,9 +3,14 @@ import type { Language, SoundCue } from "@jugaad-wars/shared";
 const VO_CUES = new Set<SoundCue>([
   "countdown",
   "launch_perfect",
-  "burst_ko",
-  "ring_out",
+  "deploy",
+  "hit_heavy",
   "overdrive",
+  "patch",
+  "pad_pickup",
+  "burst_ko",
+  "drain_ko",
+  "ring_out",
   "victory",
   "defeat",
 ]);
