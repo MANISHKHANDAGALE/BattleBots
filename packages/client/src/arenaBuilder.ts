@@ -1099,6 +1099,18 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
     });
   }
 
+  // 4 unique multi-structure Bloodshot skyline landmarks tailored to each of the 7 stadiums!
+  const landmarkDist = DEFAULT_REMOTE_CONFIG.arenaRadius + 16.5;
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    loadGlbPart(`arena/landmarks/${arenaId}`, { __accent: arenaTheme.hazardColor }, (lm) => {
+      lm.position.set(Math.cos(a) * landmarkDist, -0.4, Math.sin(a) * landmarkDist);
+      lm.rotation.y = -a - Math.PI / 2;
+      lm.scale.setScalar(1.25);
+      group.add(lm);
+    });
+  }
+
   const padMeshes = new Map<string, THREE.Group>();
   const pillarMeshes = new Map<string, THREE.Group>();
   const crateMeshes = new Map<string, THREE.Mesh>();
