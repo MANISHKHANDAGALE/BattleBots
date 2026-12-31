@@ -299,9 +299,21 @@ export class FeedbackBus {
             }
           }
           break;
-        case "floatingText":
-          this.spawnText(e.x, e.y, e.z, e.text, e.color, e.scale ?? 1);
+        case "floatingText": {
+          // Delivery Kalesh-inspired rotating Hinglish/EN banter on iconic combat beats!
+          let displayText = e.text;
+          if (this.sound.lang === "hi") {
+            const pick = (arr: string[]) => arr[Math.floor(Math.random() * arr.length)];
+            if (e.text === "WALL SLAM!") displayText = pick(["DEEWAAR PE!", "OYE TERI!", "SEEDHA WALL!"]);
+            else if (e.text === "OVERDRIVE!") displayText = pick(["ASLI JUGAAD!", "FULL POWER!", "KAALESH ON!"]);
+            else if (e.text.includes("BURST KO")) displayText = pick(["KHATAM! TATA!", "TUKDE-TUKDE!", "BYE-BYE!"]);
+            else if (e.text === "SHIELD!") displayText = pick(["KAWACH ON!", "FULL ARMOR!"]);
+            else if (e.text === "ROCKET!") displayText = pick(["BHOOM ROCKET!", "SEEDHA GOAL!"]);
+            else if (e.text === "MINE DROP!") displayText = pick(["TRAP SET!", "BACH KE!"]);
+          }
+          this.spawnText(e.x, e.y, e.z, displayText, e.color, e.scale ?? 1);
           break;
+        }
         case "soundEvent":
           this.sound.play(e.cue, this.lastImpactPan);
           if (e.cue === "dash") this.fovBoost = Math.max(this.fovBoost, 7.5);

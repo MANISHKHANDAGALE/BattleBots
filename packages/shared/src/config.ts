@@ -198,8 +198,8 @@ export const DEFAULT_REMOTE_CONFIG: RemoteConfig = {
   bowlGravity: 1.05, // subtle center flow
   friction: 3.1,
   matchDuration: 150,
-  burstHpThreshold: 0.3, // below 30% HP, a heavy hit can trigger Jugaad Burst KO
-  burstHitDamage: 15,
+  burstHpThreshold: 0.18, // below 18% HP, a heavy hit can trigger Jugaad Burst KO (prevents early instagibs!)
+  burstHitDamage: 20,
   clutchHpThreshold: 0.25,
   padSpawnInterval: 7.5,
   craneCooldown: 10.0,

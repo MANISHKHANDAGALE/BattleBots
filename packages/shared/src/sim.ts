@@ -619,7 +619,9 @@ function applyDamage(
   const closeCounterMult =
     isTargetDualRanged && attacker && Math.hypot(attacker.x - target.x, attacker.z - target.z) < 4.4 ? 1.18 : 1.0;
   const fairnessMult = attacker && !attacker.isPlayer && target.isPlayer ? 0.72 : 1.0;
-  const dmg = Math.max(1, Math.round(amount * shieldMult * armorMult * fairnessMult * closeCounterMult));
+  // Global TTK pacing scale (0.62): longer, juicier brawls with more flips, wall slams & comebacks!
+  const TTK_SCALE = 0.62;
+  const dmg = Math.max(1, Math.round(amount * shieldMult * armorMult * fairnessMult * closeCounterMult * TTK_SCALE));
   target.hp = Math.max(0, target.hp - dmg);
   target.vx += (kbX * shieldMult * (flankTag === "BLOCK" ? 0.55 : 1.0)) / Math.max(0.7, target.stats.mass);
   target.vz += (kbZ * shieldMult * (flankTag === "BLOCK" ? 0.55 : 1.0)) / Math.max(0.7, target.stats.mass);

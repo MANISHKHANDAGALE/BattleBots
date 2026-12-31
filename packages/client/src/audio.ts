@@ -241,8 +241,13 @@ export class SoundEngine {
     g.setTargetAtTime(1.0, now + Math.max(0.25, durationS * 0.85), 0.18);
   }
 
+  private lastVoAt = 0;
+
   private tryPlayVo(cue: SoundCue): void {
     if (this.muted || !VO_CUES.has(cue)) return;
+    const nowMs = performance.now();
+    // Prevent overlapping voice spam during chaotic 4-bot brawls (2.2s gate)
+    if (nowMs - this.lastVoAt < 2200) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.voBus) return;
     const key = `${this.lang}:${cue}`;
@@ -251,6 +256,7 @@ export class SoundEngine {
       this.preloadVo();
       return;
     }
+    this.lastVoAt = nowMs;
     const src = ctx.createBufferSource();
     src.buffer = buf;
     const gain = ctx.createGain();
@@ -360,6 +366,8 @@ export class SoundEngine {
         this.playBuffer("impact", 0.42 * gs, 0.82 + Math.random() * 0.14, pan);
         this.noiseBurst(0.14, 0.15 * gs, 680, pan);
         this.tone(150, 40, 0.19, "sawtooth", 0.14 * gs, 0, pan);
+        // Comic steel-pan clang metallic ring!
+        this.tone(820 + Math.random() * 140, 560, 0.18, "triangle", 0.08 * gs, 0.01, pan);
         break;
       case "saw":
         this.tone(260, 390, 0.12, "sawtooth", 0.08 * gs, 0, pan);
@@ -380,12 +388,19 @@ export class SoundEngine {
         this.tone(920, 120, 0.32, "sawtooth", 0.14 * gs, 0, pan);
         break;
       case "patch":
-        this.tone(380, 760, 0.18, "triangle", 0.12 * gs, 0, pan);
-        this.tone(520, 980, 0.18, "sine", 0.1 * gs, 0.08, pan);
+        // Duct-tape rip noise + cheerful repair chime!
+        this.noiseBurst(0.14, 0.16 * gs, 2600, pan);
+        this.tone(420, 780, 0.16, "triangle", 0.12 * gs, 0.06, pan);
+        this.tone(620, 1080, 0.18, "sine", 0.1 * gs, 0.14, pan);
         break;
       case "overdrive":
-        this.tone(220, 880, 0.38, "sawtooth", 0.16 * gs, 0, pan);
-        this.tone(330, 1100, 0.32, "triangle", 0.14 * gs, 0.08, pan);
+        // Stadium air-horn triple blast!
+        for (const t of [0, 0.13, 0.26]) {
+          this.tone(466, 460, 0.11, "sawtooth", 0.12 * gs, t, pan);
+          this.tone(587, 580, 0.11, "sawtooth", 0.09 * gs, t, pan);
+        }
+        this.tone(220, 880, 0.36, "triangle", 0.11 * gs, 0.02, pan);
+        this.duckMusic(0.7);
         break;
       case "pad_pickup":
         this.tone(540, 1080, 0.16, "triangle", 0.12 * gs, 0, pan);
@@ -395,29 +410,32 @@ export class SoundEngine {
         this.noiseBurst(0.28, 0.22 * gs, 320, pan);
         break;
       case "burst_ko":
-        this.tone(190, 35, 0.42, "sawtooth", 0.24 * gs, 0, pan);
+        this.tone(190, 32, 0.48, "sawtooth", 0.25 * gs, 0, pan);
+        this.tone(110, 26, 0.55, "sine", 0.22 * gs, 0, pan);
         this.noiseBurst(0.32, 0.24 * gs, 980, pan);
-        this.noiseBurst(0.45, 0.15 * gs, 620, 0);
-        this.duckMusic(0.9);
+        this.noiseBurst(0.55, 0.18 * gs, 620, 0);
+        this.duckMusic(1.1);
         break;
       case "ring_out":
-        this.tone(620, 180, 0.45, "triangle", 0.18 * gs, 0, pan);
+        this.tone(920, 140, 0.52, "triangle", 0.18 * gs, 0, pan);
         break;
       case "drain_ko":
-        this.tone(310, 70, 0.3, "square", 0.16 * gs, 0, pan);
-        this.noiseBurst(0.42, 0.12 * gs, 580, 0);
+        this.tone(310, 70, 0.32, "square", 0.16 * gs, 0, pan);
+        this.noiseBurst(0.45, 0.15 * gs, 580, 0);
         break;
       case "victory":
         this.tone(523, 523, 0.14, "triangle", 0.15 * gs, 0);
         this.tone(659, 659, 0.14, "triangle", 0.15 * gs, 0.12);
-        this.tone(784, 1046, 0.3, "triangle", 0.18 * gs, 0.24);
-        this.noiseBurst(0.48, 0.14 * gs, 700, 0);
+        this.tone(784, 1046, 0.32, "triangle", 0.18 * gs, 0.24);
+        this.noiseBurst(0.52, 0.16 * gs, 720, 0);
         this.duckMusic(1.4);
         break;
       case "defeat":
-        this.tone(330, 260, 0.2, "sawtooth", 0.13 * gs, 0);
-        this.tone(220, 110, 0.38, "sawtooth", 0.13 * gs, 0.18);
-        this.duckMusic(1.2);
+        // Classic comedic fail horn descending drop
+        this.tone(311, 294, 0.18, "sawtooth", 0.12 * gs, 0);
+        this.tone(277, 262, 0.18, "sawtooth", 0.12 * gs, 0.18);
+        this.tone(246, 110, 0.44, "sawtooth", 0.13 * gs, 0.36);
+        this.duckMusic(1.3);
         break;
     }
   }
