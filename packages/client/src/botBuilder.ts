@@ -596,6 +596,8 @@ export interface BotRig {
   bodyGroup: THREE.Group;
   frontGroup: THREE.Group;
   upperGroup: THREE.Group;
+  sideGroup?: THREE.Group;
+  backGroup?: THREE.Group;
   wheels: THREE.Mesh[];
   spinnerMesh: THREE.Object3D | null;
   eyeMat: THREE.MeshBasicMaterial;
@@ -1627,11 +1629,17 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
   addOutline(crateMesh, 1.05);
   root.add(crateMesh);
 
+  const sideGroup = new THREE.Group();
+  const backGroup = new THREE.Group();
+  bodyGroup.add(sideGroup, backGroup);
+
   const rig: BotRig = {
     root,
     bodyGroup,
     frontGroup,
     upperGroup,
+    sideGroup,
+    backGroup,
     wheels,
     spinnerMesh,
     eyeMat,
@@ -1762,7 +1770,7 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
       frontGroup.position.set(-0.22, 0.02, 0);
       upperGroup.position.set(-0.04, 0.50, 0);
     });
-    // Upgrade SIDE & BACK boxy attachments with Bloodshot OpenPBR GLBs (hiding old boxy fallbacks!)
+    // Upgrade SIDE & BACK boxy attachments with Bloodshot OpenPBR GLBs mounted on dedicated animated groups!
     const hideOldSideBack = () => {
       for (const m of oldSideBack) m.visible = false;
     };
@@ -1771,7 +1779,7 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
       loadGlbPart(`attachments/${loadout.side}`, { __accent: livery.trim }, (glbSide) => {
         hideOldSideBack();
         glbSide.scale.setScalar(1.04);
-        bodyGroup.add(glbSide);
+        sideGroup.add(glbSide);
       });
     }
     const BLOODSHOT_EXTRA_SIDES = new Set(["grappler_hook", "flame_jets"]);
@@ -1779,7 +1787,7 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
       loadGlbPart(`weapons/${loadout.side}`, { __accent: livery.trim }, (glbSide) => {
         hideOldSideBack();
         glbSide.scale.setScalar(1.04);
-        bodyGroup.add(glbSide);
+        sideGroup.add(glbSide);
       });
     }
     const BLOODSHOT_BACKS = new Set(["nitro_thrusters", "tail_spike", "reactive_shield"]);
@@ -1787,7 +1795,24 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
       loadGlbPart(`attachments/${loadout.back}`, { __accent: livery.trim }, (glbBack) => {
         hideOldSideBack();
         glbBack.scale.setScalar(1.06);
-        bodyGroup.add(glbBack);
+        backGroup.add(glbBack);
+        // Persistent glowing additive afterburner cones for Bloodshot nitro_thrusters!
+        if (loadout.back === "nitro_thrusters") {
+          const coreMat = new THREE.MeshBasicMaterial({
+            color: 0x38d9f5,
+            transparent: true,
+            opacity: 0.85,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            toneMapped: false,
+          });
+          for (const zOff of [-0.42, 0.42]) {
+            const plume = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.92, 10).rotateZ(Math.PI / 2), coreMat);
+            plume.position.set(-1.38, 0.44, zOff);
+            backGroup.add(plume);
+            thrusterFlames.push(plume);
+          }
+        }
       });
     }
     // Upgrade remaining FRONT & UPPER weapons with beveled Bloodshot OpenPBR GLBs!
@@ -1916,6 +1941,54 @@ export function syncBotRig(rig: BotRig, bot: BotState, time: number): void {
     rig.upperGroup.position.x = -0.04;
     rig.upperGroup.scale.setScalar(1);
     rig.bodyGroup.rotation.y = 0;
+  }
+
+  // === UNIQUE PER-PART SIDE & BACK WEAPON ANIMATIONS ===
+  if (rig.sideGroup) {
+    const spdNorm = Math.min(1, Math.hypot(bot.vx, bot.vz) / 14);
+    if (bot.loadout.side === "side_skirts") {
+      // Hydraulic ground-lock drop during dash / high speed
+      rig.sideGroup.position.y = bot.dashShieldTimer > 0 ? -0.07 : -spdNorm * 0.035;
+      rig.sideGroup.rotation.set(0, 0, 0);
+    } else if (bot.loadout.side === "spike_rails") {
+      // Subtle metallic rattle on hits & sprints
+      const vib = (bot.attackAnimTimer > 0 || spdNorm > 0.55) ? Math.sin(time * 48) * 0.025 : 0;
+      rig.sideGroup.position.set(vib, 0, 0);
+      rig.sideGroup.scale.set(1, 1, 1 + (bot.attackAnimTimer > 0 ? 0.05 : 0));
+    } else if (bot.loadout.side === "blade_wings") {
+      // High-speed wing buzz + aero bank pitch
+      rig.sideGroup.rotation.x = Math.sin(time * (18 + spdNorm * 26)) * 0.028 * spdNorm;
+      rig.sideGroup.rotation.z = -spdNorm * 0.06;
+    } else if (bot.loadout.side === "taser_coils") {
+      // Electric hum jitter when off cooldown!
+      const ready = bot.sideCd <= 0;
+      rig.sideGroup.position.y = ready ? Math.sin(time * 36) * 0.018 : 0;
+      rig.sideGroup.scale.setScalar(ready ? 1 + Math.sin(time * 12) * 0.025 : 1);
+    } else if (bot.loadout.side === "grappler_hook") {
+      // Winch kickback recoil snap when side action fires
+      const kick = bot.sideCd > 4.6 ? Math.sin((bot.sideCd - 4.6) * 6) * 0.16 : 0;
+      rig.sideGroup.position.x = kick;
+    } else if (bot.loadout.side === "flame_jets") {
+      // Pressure valve thermal shudder
+      rig.sideGroup.position.y = Math.sin(time * 28) * 0.014;
+      rig.sideGroup.scale.set(1, 1, 1 + Math.sin(time * 18) * 0.025);
+    }
+  }
+
+  if (rig.backGroup) {
+    const spdNorm = Math.min(1, Math.hypot(bot.vx, bot.vz) / 14);
+    if (bot.loadout.back === "tail_spike") {
+      // Scorpion-tail vertical wag & lunge!
+      rig.backGroup.rotation.z = Math.sin(time * (4.2 + spdNorm * 5)) * 0.09 + (bot.attackAnimTimer > 0 ? -0.22 : 0);
+    } else if (bot.loadout.back === "reactive_shield") {
+      // Heavy hydraulic brace squat on impact or dash!
+      const brace = bot.flashTimer > 0 || bot.dashShieldTimer > 0 ? -0.09 : 0;
+      rig.backGroup.position.y = brace;
+      rig.backGroup.position.x = bot.flashTimer > 0 ? -0.06 : 0;
+    } else if (bot.loadout.back === "nitro_thrusters") {
+      // Subtle thrust vibration under overdrive/dash
+      rig.backGroup.position.x = (bot.dashShieldTimer > 0 || bot.overdriveTimer > 0) ? Math.sin(time * 55) * 0.022 : 0;
+    }
   }
 
   if (bot.flashTimer > 0) {
