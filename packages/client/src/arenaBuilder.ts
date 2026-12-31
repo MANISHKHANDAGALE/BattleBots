@@ -3,6 +3,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { loadGlbPart } from "./glbLoader.js";
 import {
+  ARENA_SIZE_MULT,
   DEFAULT_REMOTE_CONFIG,
   getArenaOutlinePoints,
   getArenaShape,
@@ -551,7 +552,7 @@ export interface ArenaRig {
 export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: ArenaSize = "standard"): ArenaRig {
   const isThar = arenaId === "thar_scraplands";
   const group = new THREE.Group();
-  const r = DEFAULT_REMOTE_CONFIG.arenaRadius;
+  const r = DEFAULT_REMOTE_CONFIG.arenaRadius * (ARENA_SIZE_MULT[arenaSize] ?? 1.12);
   const arenaShape = getArenaShape(arenaId, arenaSize);
   const outlinePts = getArenaOutlinePoints(arenaShape, 48);
 
@@ -574,12 +575,13 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: Aren
     bevelSegments: 2,
   });
   deckGeo.rotateX(-Math.PI / 2);
-  // Normalize planar UVs across [-26, 26] so procedural deck textures scale identically on every shape!
+  // Normalize planar UVs across [-r*1.1, r*1.1] so procedural deck textures scale crisply on COMPACT/LARGE/COLOSSAL!
   const deckPosAttr = deckGeo.attributes.position as THREE.BufferAttribute;
   const uvArr = new Float32Array(deckPosAttr.count * 2);
+  const uvSpan = Math.max(48, r * 2.2);
   for (let i = 0; i < deckPosAttr.count; i++) {
-    uvArr[i * 2] = deckPosAttr.getX(i) / 48 + 0.5;
-    uvArr[i * 2 + 1] = deckPosAttr.getZ(i) / 48 + 0.5;
+    uvArr[i * 2] = deckPosAttr.getX(i) / uvSpan + 0.5;
+    uvArr[i * 2 + 1] = deckPosAttr.getZ(i) / uvSpan + 0.5;
   }
   deckGeo.setAttribute("uv", new THREE.BufferAttribute(uvArr, 2));
 
@@ -1352,17 +1354,19 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: Aren
     group.add(padBorder);
   }
 
-  // === PHASE 2B: BIOME OUTER TERRAIN SKIRT (r=24..95m so no arena floats in a void!) ===
-  const skirtGeo = new THREE.RingGeometry(DEFAULT_REMOTE_CONFIG.arenaRadius + 0.6, 98, 48, 10);
+  // === PHASE 2B: BIOME OUTER TERRAIN SKIRT (strictly outside standR so ZERO Z-fighting on COLOSSAL!) ===
+  const skirtInnerR = standR + 1.2;
+  const skirtOuterR = Math.max(108, skirtInnerR + 72);
+  const skirtGeo = new THREE.RingGeometry(skirtInnerR, skirtOuterR, 48, 10);
   skirtGeo.rotateX(-Math.PI / 2);
   const posAttr = skirtGeo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < posAttr.count; i++) {
     const vx = posAttr.getX(i);
     const vz = posAttr.getZ(i);
     const dist = Math.hypot(vx, vz);
-    const t = Math.max(0, Math.min(1, (dist - (DEFAULT_REMOTE_CONFIG.arenaRadius + 1.5)) / 42));
+    const t = Math.max(0, Math.min(1, (dist - (skirtInnerR + 1.0)) / 42));
     const amp = arenaId === "thar_scraplands" ? 5.8 : arenaId === "ladakh_glacier" ? 7.2 : arenaId === "sundarbans_mud" ? 2.4 : 1.6;
-    const h = -0.35 + t * (fbm2D(vx * 0.045, vz * 0.045) - 0.35) * amp;
+    const h = -0.45 + t * (fbm2D(vx * 0.045, vz * 0.045) - 0.35) * amp;
     posAttr.setY(i, h);
   }
   skirtGeo.computeVertexNormals();
@@ -1379,7 +1383,7 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: Aren
 
   // === PHASE D: OVERHEAD STADIUM LIGHTING TRUSS RING + VOLUMETRIC CONES ===
   const trussRing = new THREE.Mesh(
-    new THREE.TorusGeometry(DEFAULT_REMOTE_CONFIG.arenaRadius * 0.72, 0.34, 8, 40),
+    new THREE.TorusGeometry(r * 0.72, 0.34, 8, 40),
     new THREE.MeshStandardMaterial({ color: 0x1e2532, metalness: 0.82, roughness: 0.34 })
   );
   trussRing.rotation.x = Math.PI / 2;

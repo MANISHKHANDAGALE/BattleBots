@@ -2078,3 +2078,73 @@ button:focus-visible, input:focus-visible {
     overflow-y: auto;
   }
 }
+
+/* === MOBILE CONTROLS 2.0 — ERGONOMIC THUMB-ARC HARDWARE SKIN (/taste Obsidian × Gold) === */
+@media (pointer: coarse), (max-width: 820px) {
+  #joystick-base {
+    width: 118px;
+    height: 118px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(16, 22, 32, 0.45) 0%, rgba(8, 12, 18, 0.78) 100%);
+    border: 1.5px solid rgba(255, 178, 77, 0.38);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), inset 0 0 18px rgba(255, 178, 77, 0.08);
+    backdrop-filter: blur(8px);
+    position: relative;
+  }
+  #joystick-knob {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #ffd166, #ff7a18);
+    border: 2px solid rgba(255, 255, 255, 0.7);
+    box-shadow: 0 4px 16px rgba(255, 122, 24, 0.55);
+  }
+  #touch-actions {
+    position: relative;
+    width: 196px;
+    height: 176px;
+    display: block !important;
+  }
+  #touch-actions button {
+    position: absolute;
+    border-radius: 50% !important;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(244, 241, 234, 0.25);
+    background: rgba(9, 13, 20, 0.76);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.48);
+    font-size: 9px;
+    letter-spacing: 0.06em;
+    transition: transform 0.08s ease, background 0.12s ease, border-color 0.12s ease;
+  }
+  #touch-actions button:active {
+    transform: scale(0.9);
+    border-color: #ffb24d;
+    background: rgba(255, 178, 77, 0.3);
+  }
+  /* Thumb-arc positions radiating cleanly around the large bottom-right ATK button */
+  #touch-actions #t-atk {
+    right: 4px;
+    bottom: 6px;
+    width: 72px !important;
+    height: 72px !important;
+    font-size: 13px;
+    box-shadow: 0 8px 24px rgba(255, 122, 24, 0.42);
+  }
+  #touch-actions #t-dash { right: 86px; bottom: 8px; }
+  #touch-actions #t-side { right: 74px; bottom: 68px; }
+  #touch-actions #t-emp  { right: 16px; bottom: 88px; }
+  #touch-actions #t-patch { right: 134px; bottom: 54px; }
+  #touch-actions #t-item { right: 138px; bottom: 110px; }
+  #touch-actions #t-ult  {
+    right: 72px;
+    bottom: 124px;
+    border-color: rgba(255, 178, 77, 0.75);
+    color: #ffb24d;
+    background: rgba(255, 178, 77, 0.14);
+  }
+}

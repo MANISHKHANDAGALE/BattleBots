@@ -17,6 +17,8 @@ import {
   UPPER_LIST,
   computeCustomWeaponStats,
   computeStats,
+  getArenaShape,
+  sampleArenaSDF,
   createMatchState,
   createTrainingState,
   getDailyChallenge,
@@ -2002,12 +2004,12 @@ function animate(now: number): void {
         const bz = Math.sin(chaseYaw);
         let camX = player.x - bx * 8.2 + shakeX * 0.35;
         let camZ = player.z - bz * 8.2;
-        // Clamp TPP camera strictly INSIDE the glass arena wall so posts/glass NEVER block your view!
-        const camR = Math.hypot(camX, camZ);
-        const maxCamR = DEFAULT_REMOTE_CONFIG.arenaRadius - 1.5;
-        if (camR > maxCamR) {
-          camX = (camX / camR) * maxCamR;
-          camZ = (camZ / camR) * maxCamR;
+        // Clamp TPP camera strictly INSIDE the EXACT arena SDF (works on every shape & COMPACT/LARGE/COLOSSAL size!)
+        const camSdf = sampleArenaSDF(camX, camZ, getArenaShape(sim.arenaId, sim.arenaSize));
+        if (camSdf.dist > -1.6) {
+          const push = camSdf.dist + 1.6;
+          camX -= camSdf.nx * push;
+          camZ -= camSdf.nz * push;
         }
         tmpCamTarget.set(
           camX,
