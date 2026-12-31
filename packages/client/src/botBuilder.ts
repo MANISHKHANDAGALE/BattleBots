@@ -1742,11 +1742,35 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
         bodyGroup.add(glbSide);
       });
     }
+    const BLOODSHOT_EXTRA_SIDES = new Set(["grappler_hook", "flame_jets"]);
+    if (loadout.side && BLOODSHOT_EXTRA_SIDES.has(loadout.side)) {
+      loadGlbPart(`weapons/${loadout.side}`, { __accent: livery.trim }, (glbSide) => {
+        glbSide.scale.setScalar(1.04);
+        bodyGroup.add(glbSide);
+      });
+    }
     const BLOODSHOT_BACKS = new Set(["nitro_thrusters", "tail_spike", "reactive_shield"]);
     if (loadout.back && BLOODSHOT_BACKS.has(loadout.back)) {
       loadGlbPart(`attachments/${loadout.back}`, { __accent: livery.trim }, (glbBack) => {
         glbBack.scale.setScalar(1.06);
         bodyGroup.add(glbBack);
+      });
+    }
+    // Upgrade remaining FRONT & UPPER weapons with beveled Bloodshot OpenPBR GLBs!
+    const BLOODSHOT_EXTRA_FRONT = new Set(["kawach_shield", "spike_forks", "twin_blasters", "flame_plow"]);
+    if (BLOODSHOT_EXTRA_FRONT.has(loadout.front)) {
+      loadGlbPart(`weapons/${loadout.front}`, { __accent: livery.trim }, (glbFront) => {
+        frontGroup.clear();
+        glbFront.scale.setScalar(1.04);
+        frontGroup.add(glbFront);
+      });
+    }
+    const BLOODSHOT_EXTRA_UPPER = new Set(["vajra_mortar", "railgun_lance"]);
+    if (BLOODSHOT_EXTRA_UPPER.has(loadout.upper)) {
+      loadGlbPart(`weapons/${loadout.upper}`, { __accent: livery.trim }, (glbUpper) => {
+        upperGroup.clear();
+        glbUpper.scale.setScalar(1.04);
+        upperGroup.add(glbUpper);
       });
     }
     return rig;
