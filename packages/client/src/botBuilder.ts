@@ -1844,32 +1844,53 @@ export function syncBotRig(rig: BotRig, bot: BotState, time: number): void {
     }
   }
 
-  // Flipper arm upward toss animation on attack
+  // Flipper arm / Crusher / Blasters / Ram unique 3-phase animations
   if (bot.loadout.front === "tala_flipper") {
-    rig.frontGroup.rotation.z = bot.attackAnimTimer > 0 ? Math.sin((bot.attackAnimTimer / 0.28) * Math.PI) * 0.65 : 0;
+    if (bot.attackAnimTimer > 0) {
+      const u = 1 - bot.attackAnimTimer / 0.28; // 0..1 forward in time
+      const arc = u < 0.22 ? -0.14 * (u / 0.22) : Math.sin(((u - 0.22) / 0.78) * Math.PI) * 0.78;
+      rig.frontGroup.rotation.z = arc;
+    } else {
+      rig.frontGroup.rotation.z = 0;
+    }
+  } else if (bot.loadout.front === "daant_crusher") {
+    rig.frontGroup.position.x = -0.22 + (bot.attackAnimTimer > 0 ? Math.sin((bot.attackAnimTimer / 0.28) * Math.PI) * 0.22 : 0);
+  } else if (bot.loadout.front === "twin_blasters" || bot.loadout.front === "tesla_ram") {
+    rig.frontGroup.position.x = -0.22 - (bot.attackAnimTimer > 0 ? Math.sin((bot.attackAnimTimer / 0.28) * Math.PI) * 0.14 : 0);
   } else {
     rig.frontGroup.rotation.z = 0;
   }
 
   if (bot.attackAnimTimer > 0) {
     const p = bot.attackAnimTimer / 0.28;
+    const u = 1 - p; // 0..1
     if (bot.loadout.upper === "hathoda_hammer") {
-      // Deeper downward slam (-1.62 rad) so hammer head visually impacts opponent armor!
-      rig.upperGroup.rotation.z = -Math.sin(p * Math.PI) * 1.62;
+      // 3-phase hammer: anticipation cock-back -> ExpoOut slam -> spring bounce
+      rig.upperGroup.rotation.z = u < 0.25 ? 0.58 * (u / 0.25) : -Math.sin(((u - 0.25) / 0.75) * Math.PI) * 1.72;
+    } else if (bot.loadout.upper === "vajra_mortar") {
+      // Heavy mortar vertical squat + barrel elevation recoil
+      rig.upperGroup.position.x = -0.04 - Math.sin(p * Math.PI) * 0.34;
+      rig.upperGroup.rotation.z = Math.sin(p * Math.PI) * 0.28;
+    } else if (bot.loadout.upper === "railgun_lance") {
+      // High-energy linear kickback + slight charge jitter
+      rig.upperGroup.position.x = -0.04 - Math.pow(p, 2) * 0.38;
+      rig.upperGroup.rotation.y = Math.sin(time * 65) * 0.04 * p;
     } else if (bot.loadout.upper === "byow_custom") {
-      // Wide, badass slash sweep for player-drawn weapons!
       rig.upperGroup.rotation.y = Math.sin(p * Math.PI * 1.2) * 1.45;
-      const sc = 1 + Math.sin(p * Math.PI) * 0.16;
-      rig.upperGroup.scale.setScalar(sc);
+      rig.upperGroup.scale.setScalar(1 + Math.sin(p * Math.PI) * 0.16);
     } else if (bot.loadout.upper === "aari_saw") {
-      rig.upperGroup.rotation.y = Math.sin(p * Math.PI) * 0.6;
+      rig.upperGroup.rotation.y = Math.sin(p * Math.PI) * 0.65;
+    } else if (bot.loadout.upper === "chakri_bar") {
+      rig.upperGroup.rotation.y = Math.sin(p * Math.PI) * 0.4;
+      rig.bodyGroup.rotation.y = Math.sin(p * Math.PI) * 0.12;
     } else {
-      rig.upperGroup.position.x = -Math.sin(p * Math.PI) * 0.24;
+      rig.upperGroup.position.x = -0.04 - Math.sin(p * Math.PI) * 0.24;
     }
   } else {
     rig.upperGroup.rotation.set(0, 0, 0);
-    rig.upperGroup.position.x = 0;
+    rig.upperGroup.position.x = -0.04;
     rig.upperGroup.scale.setScalar(1);
+    rig.bodyGroup.rotation.y = 0;
   }
 
   if (bot.flashTimer > 0) {

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { FeedbackEvent } from "@jugaad-wars/shared";
 import type { SoundEngine } from "./audio.js";
+import { WeaponFxPool } from "./weaponFx.js";
 
 interface Particle {
   mesh: THREE.Mesh;
@@ -63,7 +64,7 @@ export class FeedbackBus {
   private smoke: SmokePuff[] = [];
   private rings: RingWave[] = [];
   private labels: FloatingLabel[] = [];
-  private sparkGeo = new THREE.BoxGeometry(0.065, 0.065, 0.55);
+  private sparkGeo = new THREE.OctahedronGeometry(0.058, 0);
   private debrisGeos: THREE.BufferGeometry[];
   private ringGeo = new THREE.RingGeometry(0.72, 1.0, 32);
   private matCache = new Map<string, THREE.MeshBasicMaterial>();
@@ -83,6 +84,7 @@ export class FeedbackBus {
   public zoomBoost = 0;
   public fovBoost = 0;
   public impactFlash = 0; // 0..1 screen/exposure pulse, capped for WCAG 2.3.1 flash safety
+  public weaponFx: WeaponFxPool;
   private lastFlashTimeMs = 0;
   private lastImpactPan = 0;
 
@@ -91,6 +93,7 @@ export class FeedbackBus {
     private floatingLayer: HTMLElement,
     private sound: SoundEngine
   ) {
+    this.weaponFx = new WeaponFxPool(scene);
     // 3 distinct metallic debris silhouettes: torn plate, jagged wedge, hex bolt
     this.debrisGeos = [
       new THREE.BoxGeometry(0.46, 0.1, 0.34),
@@ -278,10 +281,23 @@ export class FeedbackBus {
           this.lastImpactPan = Math.max(-0.78, Math.min(0.78, e.x / 18));
           this.spawnDebris(e.x, e.y, e.z, e.color);
           this.spawnSmoke(e.x, e.y + 0.3, e.z, "#6b7280", 4, 0.9, 3.4);
+          this.weaponFx.spawnScorch(e.x, e.z, 3.2);
           this.triggerFlash(0.5);
           break;
         case "ringWave":
           this.spawnRing(e.x, e.z, e.color, e.maxRadius);
+          if (e.maxRadius >= 4.0) this.weaponFx.spawnScorch(e.x, e.z, e.maxRadius * 0.72);
+          if (e.color === "#38d9f5" || e.color === "#00e5ff") {
+            // Taser / EMP radial lightning arc bolts
+            for (let i = 0; i < 6; i++) {
+              const a = (i / 6) * Math.PI * 2 + Math.random() * 0.4;
+              this.weaponFx.spawnBeam(
+                e.x, 0.55, e.z,
+                e.x + Math.cos(a) * e.maxRadius * 0.85, 0.25 + Math.random() * 0.5, e.z + Math.sin(a) * e.maxRadius * 0.85,
+                0x38d9f5, 0.06, 0.2
+              );
+            }
+          }
           break;
         case "floatingText":
           this.spawnText(e.x, e.y, e.z, e.text, e.color, e.scale ?? 1);
@@ -431,6 +447,7 @@ export class FeedbackBus {
   }
 
   public update(dt: number, camera: THREE.PerspectiveCamera): void {
+    this.weaponFx.update(dt);
     this.freezeTimer = Math.max(0, this.freezeTimer - dt);
     if (this.slowMoTimer > 0) {
       this.slowMoTimer = Math.max(0, this.slowMoTimer - dt);
@@ -558,6 +575,7 @@ export class FeedbackBus {
     }
     for (const l of this.labels) l.el.remove();
     this.labels = [];
+    this.weaponFx.clear();
     this.fovBoost = 0;
     this.impactFlash = 0;
   }

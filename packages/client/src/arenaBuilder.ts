@@ -1195,6 +1195,32 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
   skirtMesh.receiveShadow = true;
   group.add(skirtMesh);
 
+  // === PHASE D: OVERHEAD STADIUM LIGHTING TRUSS RING + VOLUMETRIC CONES ===
+  const trussRing = new THREE.Mesh(
+    new THREE.TorusGeometry(DEFAULT_REMOTE_CONFIG.arenaRadius * 0.72, 0.34, 8, 40),
+    new THREE.MeshStandardMaterial({ color: 0x1e2532, metalness: 0.82, roughness: 0.34 })
+  );
+  trussRing.rotation.x = Math.PI / 2;
+  trussRing.position.y = 18.5;
+  group.add(trussRing);
+  const coneGeo = new THREE.ConeGeometry(7.2, 18.5, 16, 1, true);
+  const coneMat = new THREE.MeshBasicMaterial({
+    color: arenaTheme.hazardColor,
+    transparent: true,
+    opacity: 0.045,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const cone = new THREE.Mesh(coneGeo, coneMat);
+    cone.position.set(Math.cos(a) * 9.5, 9.25, Math.sin(a) * 9.5);
+    cone.rotation.z = Math.cos(a) * 0.22;
+    cone.rotation.x = -Math.sin(a) * 0.22;
+    group.add(cone);
+  }
+
   const padMeshes = new Map<string, THREE.Group>();
   const pillarMeshes = new Map<string, THREE.Group>();
   const crateMeshes = new Map<string, THREE.Mesh>();

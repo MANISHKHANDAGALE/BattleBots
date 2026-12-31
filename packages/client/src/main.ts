@@ -736,11 +736,19 @@ function renderGarageOptions(): void {
     "phatak_wedge", "chakki_drum", "kawach_shield", "tala_flipper",
     "daant_crusher", "tesla_ram", "spike_forks", "twin_blasters", "flame_plow",
   ]);
+  const RANGE_TAG: Record<string, string> = {
+    phatak_wedge: "MELEE", chakki_drum: "MELEE", kawach_shield: "MELEE",
+    tala_flipper: "MELEE", daant_crusher: "MELEE", spike_forks: "MELEE",
+    tesla_ram: "MID", flame_plow: "MID", twin_blasters: "LONG",
+    aari_saw: "MELEE", hathoda_hammer: "MELEE", chakri_bar: "MELEE",
+    vajra_mortar: "LONG", railgun_lance: "LONG", byow_custom: "CUSTOM",
+  };
   for (const part of FRONT_LIST) {
     if (!CLEAN_BLOODSHOT_FRONTS.has(part.id)) continue;
     const btn = document.createElement("button");
     btn.className = `opt-btn${save.loadout.front === part.id ? " active" : ""}`;
-    btn.innerHTML = `<strong>${part.name}</strong><span>${part.tagline}</span>`;
+    const rTag = RANGE_TAG[part.id] ?? "MELEE";
+    btn.innerHTML = `<strong>${part.name} <em class="rng-tag rng-${rTag.toLowerCase()}">${rTag}</em></strong><span>${part.tagline}</span>`;
     btn.onclick = () => {
       sound.unlock();
       save.loadout.presetId = undefined;
@@ -760,7 +768,8 @@ function renderGarageOptions(): void {
     if (!CLEAN_BLOODSHOT_UPPERS.has(part.id)) continue;
     const btn = document.createElement("button");
     btn.className = `opt-btn${save.loadout.upper === part.id ? " active" : ""}`;
-    btn.innerHTML = `<strong>${part.name}</strong><span>${part.tagline}</span>`;
+    const rTag = RANGE_TAG[part.id] ?? "MELEE";
+    btn.innerHTML = `<strong>${part.name} <em class="rng-tag rng-${rTag.toLowerCase()}">${rTag}</em></strong><span>${part.tagline}</span>`;
     btn.onclick = () => {
       sound.unlock();
       save.loadout.presetId = undefined;
@@ -1652,11 +1661,28 @@ function animate(now: number): void {
             0.78
           );
         }
-        if (bot.loadout.side === "flame_jets" && Math.random() < 0.16) {
+        if (bot.loadout.side === "flame_jets" && Math.random() < 0.2) {
           const sideSign = Math.random() < 0.5 ? 1 : -1;
-          const sx = bot.x - Math.sin(bot.angle) * 0.92 * sideSign;
-          const sz = bot.z + Math.cos(bot.angle) * 0.92 * sideSign;
-          feedback.spawnSmoke(sx, bot.y + 0.30, sz, "#ff7a18", 1, 0.18, 0.65);
+          const sx = bot.x - Math.sin(bot.angle) * 0.88 * sideSign;
+          const sz = bot.z + Math.cos(bot.angle) * 0.88 * sideSign;
+          feedback.weaponFx.spawnFlameCone(sx, bot.y + 0.30, sz, bot.angle + sideSign * (Math.PI / 2), 0xff7a18, 1.9, 0.2);
+        }
+        // Live curved swing arc ribbon + Railgun beam + Flame Plow cone on active weapon strike!
+        if (bot.attackAnimTimer > 0.22) {
+          if (bot.loadout.upper === "aari_saw" || bot.loadout.upper === "chakri_bar") {
+            feedback.weaponFx.spawnSwingArc(bot.x, bot.y + 0.68, bot.z, bot.angle, 0xffb830, bot.loadout.upper === "chakri_bar" ? 1.25 : 0.95, 0.16);
+          } else if (bot.loadout.upper === "railgun_lance") {
+            feedback.weaponFx.spawnBeam(
+              bot.x, bot.y + 0.66, bot.z,
+              bot.x + Math.cos(bot.angle) * 16, bot.y + 0.62, bot.z + Math.sin(bot.angle) * 16,
+              0x38d9f5, 0.11, 0.22
+            );
+          } else if (bot.loadout.front === "flame_plow") {
+            feedback.weaponFx.spawnFlameCone(
+              bot.x + Math.cos(bot.angle) * 1.15, bot.y + 0.28, bot.z + Math.sin(bot.angle) * 1.15,
+              bot.angle, 0xff5a18, 2.8, 0.24
+            );
+          }
         }
         if (spd > 8.0 && bot.y <= 0.1) {
           arena.addSkidMark(bot.x, bot.z, bot.angle);
@@ -1836,6 +1862,9 @@ function animate(now: number): void {
     }
   }
 
+  // Low-HP subtle danger pulse class (HUD 2.0)
+  const localP = sim?.bots.find((b) => b.isPlayer);
+  document.body.classList.toggle("low-hp", Boolean(localP && localP.alive && phase === "battle" && localP.hp < localP.maxHp * 0.28));
   feedback.update(rawDt, camera);
   gradePass.uniforms.uTime.value = elapsed;
   gradePass.uniforms.uFlash.value = feedback.impactFlash;

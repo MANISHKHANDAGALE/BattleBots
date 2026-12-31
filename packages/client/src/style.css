@@ -1320,3 +1320,33 @@ body.high-speed::before {
   z-index: 9;
   background: radial-gradient(ellipse at center, transparent 52%, rgba(56, 217, 245, 0.16) 88%, rgba(255, 178, 77, 0.22) 100%);
 }
+
+/* === BROADCAST UI 2.0: RANGE BADGES & LOW-HP PULSE === */
+.rng-tag {
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 2px 5px;
+  margin-left: 6px;
+  border-radius: 3px;
+  vertical-align: middle;
+}
+.rng-melee { background: rgba(245, 158, 11, 0.22); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.45); }
+.rng-mid { background: rgba(56, 217, 245, 0.20); color: #38d9f5; border: 1px solid rgba(56, 217, 245, 0.45); }
+.rng-long { background: rgba(192, 132, 252, 0.22); color: #d8b4fe; border: 1px solid rgba(192, 132, 252, 0.45); }
+.rng-custom { background: rgba(74, 222, 128, 0.20); color: #4ade80; border: 1px solid rgba(74, 222, 128, 0.45); }
+
+body.low-hp::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 40;
+  box-shadow: inset 0 0 110px rgba(239, 68, 68, 0.42);
+  animation: lowHpPulse 0.9s ease-in-out infinite alternate;
+}
+@keyframes lowHpPulse {
+  from { opacity: 0.45; }
+  to { opacity: 0.95; }
+}
