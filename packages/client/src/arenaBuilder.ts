@@ -7,6 +7,7 @@ import {
   getArenaOutlinePoints,
   getArenaShape,
   type ArenaId,
+  type ArenaSize,
   type BoostStripState,
   type BumperPillar,
   type CraneHazardState,
@@ -547,11 +548,11 @@ export interface ArenaRig {
  *   - Translucent polycarbonate corner blast shields (open ring-out gaps!)
  *   - Distant Indian skyline / desert mesa silhouette + festival overhead light cables
  */
-export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
+export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: ArenaSize = "standard"): ArenaRig {
   const isThar = arenaId === "thar_scraplands";
   const group = new THREE.Group();
   const r = DEFAULT_REMOTE_CONFIG.arenaRadius;
-  const arenaShape = getArenaShape(arenaId);
+  const arenaShape = getArenaShape(arenaId, arenaSize);
   const outlinePts = getArenaOutlinePoints(arenaShape, 48);
 
   group.add(makeSkyDome(arenaId));

@@ -411,7 +411,7 @@ export function computeAiInput(bot: BotState, state: SimulationState, cfg: Remot
   }
 
   // Danger avoidance: crane slam or exact SDF stadium wall (slides cleanly out of corners!)
-  const wallSdf = sampleArenaSDF(bot.x, bot.z, getArenaShape(state.arenaId));
+  const wallSdf = sampleArenaSDF(bot.x, bot.z, getArenaShape(state.arenaId, state.arenaSize));
   if (wallSdf.dist > -3.8) {
     const push = Math.min(1.6, (wallSdf.dist + 3.8) * 0.55);
     input.moveX -= wallSdf.nx * push;
@@ -1460,7 +1460,7 @@ export function stepSimulation(
     bot.z += bot.vz * dt;
 
     // === SDF-BASED ENCLOSED STADIUM WALL BOUNCE (UNIQUE PER-STADIUM SHAPES!) ===
-    const arenaShape = getArenaShape(state.arenaId);
+    const arenaShape = getArenaShape(state.arenaId, state.arenaSize);
     const sdf = sampleArenaSDF(bot.x, bot.z, arenaShape);
     if (sdf.dist > -bot.radius) {
       const push = sdf.dist + bot.radius;
@@ -1844,7 +1844,7 @@ export function stepSimulation(
     }
 
     // 3. Solid Enclosed Stadium Wall collision using exact Arena SDF!
-    if (!hit && sampleArenaSDF(p.x, p.z, getArenaShape(state.arenaId)).dist >= -0.2) {
+    if (!hit && sampleArenaSDF(p.x, p.z, getArenaShape(state.arenaId, state.arenaSize)).dist >= -0.2) {
       events.push({ type: "sparks", x: p.x, y: 0.75, z: p.z, color: p.color, count: 8, speed: 5.5 });
       hit = true;
     }

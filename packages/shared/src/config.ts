@@ -74,8 +74,20 @@ export const ARENA_LIST: ArenaMeta[] = [
   },
 ];
 
-export function getArenaShape(arenaId?: ArenaId): ArenaShape {
-  return ARENA_LIST.find((a) => a.id === arenaId)?.shape ?? { kind: "circle", radius: 23.0 };
+export const ARENA_SIZE_MULT: Record<"compact" | "standard" | "colossal", number> = {
+  compact: 0.86,
+  standard: 1.12, // Larger default stadium feel!
+  colossal: 1.45, // Massive pro-scale BattleBots arena!
+};
+
+export function getArenaShape(arenaId?: ArenaId, size: "compact" | "standard" | "colossal" = "standard"): ArenaShape {
+  const base = ARENA_LIST.find((a) => a.id === arenaId)?.shape ?? { kind: "circle" as const, radius: 23.0 };
+  const s = ARENA_SIZE_MULT[size] ?? 1.12;
+  if (s === 1) return base;
+  if (base.kind === "circle") return { kind: "circle", radius: base.radius * s };
+  if (base.kind === "stadium") return { kind: "stadium", straightHalf: base.straightHalf * s, radius: base.radius * s };
+  if (base.kind === "polygon") return { kind: "polygon", sides: base.sides, radius: base.radius * s, rot: base.rot };
+  return { kind: "chamfer_rect", hx: base.hx * s, hz: base.hz * s, chamfer: base.chamfer * s };
 }
 
 /**

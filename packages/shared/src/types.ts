@@ -293,10 +293,13 @@ export interface RemoteConfig {
   fixedDt: number;
 }
 
+export type ArenaSize = "compact" | "standard" | "colossal";
+
 export interface SimulationState {
   phase: MatchPhase;
   mode?: "knockout" | "training";
   arenaId?: ArenaId;
+  arenaSize?: ArenaSize;
   time: number;
   timeRemaining: number;
   bots: BotState[];

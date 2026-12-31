@@ -1942,3 +1942,33 @@ button:focus-visible, input:focus-visible {
   cursor: not-allowed;
   filter: grayscale(0.5);
 }
+
+/* === STADIUM SIZE SEGMENTED CONTROL === */
+.size-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  margin-top: 7px;
+}
+.size-btn {
+  background: rgba(12, 16, 23, 0.72);
+  border: 1px solid var(--hw-line);
+  border-radius: 2px;
+  color: var(--hw-dim);
+  font-family: "Chakra Petch", sans-serif;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  padding: 5px 4px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.size-btn:hover {
+  border-color: var(--hw-line-strong);
+  color: var(--hw-bone);
+}
+.size-btn.active {
+  background: rgba(255, 178, 77, 0.16);
+  border-color: var(--hw-gold);
+  color: var(--hw-gold);
+}

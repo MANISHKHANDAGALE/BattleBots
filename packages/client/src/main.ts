@@ -23,6 +23,7 @@ import {
   getPresetWeapon,
   stepSimulation,
   type ArenaId,
+  type ArenaSize,
   type BodyId,
   type BotInput,
   type BotLoadout,
@@ -352,7 +353,11 @@ const gradePass = new ShaderPass({
 });
 composer.addPass(gradePass);
 
-let arena = buildArena(save.arena);
+let activeArenaSize: ArenaSize = (localStorage.getItem("bb_arena_size") as ArenaSize) || "standard";
+if (activeArenaSize !== "compact" && activeArenaSize !== "standard" && activeArenaSize !== "colossal") {
+  activeArenaSize = "standard";
+}
+let arena = buildArena(save.arena, activeArenaSize);
 applyArenaLightingMood(save.arena);
 scene.add(arena.group);
 
@@ -686,7 +691,7 @@ function syncAbilityLabels(): void {
 function switchArena(nextArena: ArenaId): void {
   save.arena = nextArena;
   scene.remove(arena.group);
-  arena = buildArena(nextArena);
+  arena = buildArena(nextArena, activeArenaSize);
   scene.add(arena.group);
   applyArenaLightingMood(nextArena);
   refreshDynamicEnvMap();
@@ -1020,6 +1025,7 @@ function startMatch(overrideLoadout?: BotLoadout, modeLabel?: string, isTraining
   sim = isTraining
     ? createTrainingState(overrideLoadout ?? save.loadout, save.arena)
     : createMatchState(overrideLoadout ?? save.loadout, save.playerName, save.arena);
+  sim.arenaSize = activeArenaSize;
   phase = "battle";
   lockedTargetId = null;
   const startPlayer = sim.bots.find((b) => b.isPlayer);
@@ -1714,6 +1720,21 @@ document.querySelectorAll<HTMLButtonElement>(".arch-btn").forEach((btn) => {
     renderGarageOptions();
     rebuildPreview();
     sound.play("launch_perfect");
+  });
+});
+
+// Stadium Size Selector (COMPACT / LARGE / COLOSSAL)
+document.querySelectorAll<HTMLButtonElement>(".size-btn").forEach((btn) => {
+  const s = (btn.dataset.size ?? "standard") as ArenaSize;
+  btn.classList.toggle("active", s === activeArenaSize);
+  btn.addEventListener("click", () => {
+    sound.unlock();
+    activeArenaSize = s;
+    localStorage.setItem("bb_arena_size", s);
+    document.querySelectorAll(".size-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    switchArena(save.arena);
+    sound.play("pad_pickup");
   });
 });
 
