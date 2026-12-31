@@ -11,17 +11,100 @@ const VO_CUES = new Set<SoundCue>([
 ]);
 
 /**
- * jsfxr-inspired zero-dependency Web Audio synthesizer +
- * VoiceStudio announcer hook (`public/assets/vo/<lang>/<cue>.ogg`).
+ * 3-Bus Web Audio Engine inspired by BloodStudio's MixGraph & single-clock craft:
+ * - Dedicated sfxBus, musicBus, and voBus
+ * - Smooth music ducking (-8 dB) when announcer VO speaks
+ * - Glue compressor + brickwall peak limiter (-1.5 dBTP) so heavy multi-bot hits never clip
+ * - Lookahead BGM scheduler locked to AudioContext.currentTime (zero JS setInterval jitter)
+ * - Spatial stereo panning + impulse-scaled gain support
+ * - Pre-decoded AudioBuffer VO & SFX caching
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
+  private sfxBus: GainNode | null = null;
+  private musicBus: GainNode | null = null;
+  private musicDuck: GainNode | null = null;
+  private voBus: GainNode | null = null;
+  private masterGain: GainNode | null = null;
   private voMissing = new Set<string>();
+  private voBuffers = new Map<string, AudioBuffer>();
+  private voLoading = new Set<string>();
   private sfxBuffers = new Map<string, AudioBuffer>();
   private bgmTimer: number | null = null;
+  private bgmNextNoteTime = 0;
   private bgmStep = 0;
+  private readonly bpm = 126;
+  private readonly lookaheadMs = 25;
+  private readonly scheduleAheadS = 0.12;
+  private noiseBuffer: AudioBuffer | null = null;
   public muted = false;
   public lang: Language = "en";
+
+  private ensureContext(): AudioContext | null {
+    if (this.muted) return null;
+    if (!this.ctx && typeof window !== "undefined") {
+      const AC =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (AC) {
+        this.ctx = new AC();
+        this.buildMixerGraph(this.ctx);
+      }
+    }
+    if (this.ctx && this.ctx.state === "suspended") {
+      this.ctx.resume().catch(() => {});
+    }
+    this.preloadSfx();
+    this.preloadVo();
+    return this.ctx;
+  }
+
+  private buildMixerGraph(ctx: AudioContext): void {
+    // Master glue compressor -> brickwall peak limiter (~ -1.5 dBTP headroom) -> output
+    const glue = ctx.createDynamicsCompressor();
+    glue.threshold.value = -14;
+    glue.knee.value = 18;
+    glue.ratio.value = 3.0;
+    glue.attack.value = 0.008;
+    glue.release.value = 0.12;
+
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -1.5;
+    limiter.knee.value = 0.0;
+    limiter.ratio.value = 20.0;
+    limiter.attack.value = 0.001;
+    limiter.release.value = 0.06;
+
+    this.masterGain = ctx.createGain();
+    this.masterGain.gain.value = 0.92;
+
+    this.sfxBus = ctx.createGain();
+    this.sfxBus.gain.value = 0.88;
+
+    this.musicBus = ctx.createGain();
+    this.musicBus.gain.value = 0.62;
+
+    this.musicDuck = ctx.createGain();
+    this.musicDuck.gain.value = 1.0;
+
+    this.voBus = ctx.createGain();
+    this.voBus.gain.value = 1.0;
+
+    this.sfxBus.connect(glue);
+    this.musicBus.connect(this.musicDuck);
+    this.musicDuck.connect(glue);
+    this.voBus.connect(glue);
+
+    glue.connect(limiter);
+    limiter.connect(this.masterGain);
+    this.masterGain.connect(ctx.destination);
+
+    // Reusable 0.5s white noise buffer (zero GC during combat bursts)
+    const len = Math.floor(ctx.sampleRate * 0.5);
+    this.noiseBuffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = this.noiseBuffer.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  }
 
   private preloadSfx(): void {
     const ctx = this.ctx;
@@ -38,71 +121,107 @@ export class SoundEngine {
     }
   }
 
-  private playBuffer(name: string, gainVal = 0.28, rate = 1.0): boolean {
+  private preloadVo(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    for (const cue of VO_CUES) {
+      const key = `${this.lang}:${cue}`;
+      if (this.voBuffers.has(key) || this.voMissing.has(key) || this.voLoading.has(key)) continue;
+      this.voLoading.add(key);
+      fetch(`./assets/vo/${this.lang}/${cue}.ogg`)
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
+        .then((decoded) => {
+          if (decoded) this.voBuffers.set(key, decoded);
+          else this.voMissing.add(key);
+        })
+        .catch(() => {
+          this.voMissing.add(key);
+        })
+        .finally(() => {
+          this.voLoading.delete(key);
+        });
+    }
+  }
+
+  private connectWithPan(node: AudioNode, bus: GainNode, pan: number): void {
+    const ctx = this.ctx;
+    if (ctx && Math.abs(pan) > 0.02 && typeof ctx.createStereoPanner === "function") {
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = Math.max(-0.85, Math.min(0.85, pan));
+      node.connect(panner);
+      panner.connect(bus);
+    } else {
+      node.connect(bus);
+    }
+  }
+
+  private playBuffer(name: string, gainVal = 0.28, rate = 1.0, pan = 0): boolean {
     const ctx = this.ensureContext();
     const buf = this.sfxBuffers.get(name);
-    if (!ctx || !buf) return false;
+    if (!ctx || !buf || !this.sfxBus) return false;
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.playbackRate.value = rate;
     const gain = ctx.createGain();
     gain.gain.value = gainVal;
     src.connect(gain);
-    gain.connect(ctx.destination);
+    this.connectWithPan(gain, this.sfxBus, pan);
     src.start();
     return true;
-  }
-
-  private ensureContext(): AudioContext | null {
-    if (this.muted) return null;
-    if (!this.ctx && typeof window !== "undefined") {
-      const AC =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (AC) this.ctx = new AC();
-    }
-    if (this.ctx && this.ctx.state === "suspended") {
-      this.ctx.resume().catch(() => {});
-    }
-    this.preloadSfx();
-    return this.ctx;
   }
 
   public unlock(): void {
     this.ensureContext();
   }
 
+  private scheduleBgmStep(step: number, time: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.musicBus) return;
+
+    // Dhol/tabla bayan low thump pattern: Dha - - Ge | Dha - Ti - | ...
+    if (step === 0 || step === 6 || step === 8 || step === 14) {
+      this.toneAt(time, step === 0 || step === 8 ? 114 : 96, 44, 0.145, "sine", 0.14, this.musicBus);
+    }
+    // Tabla dayan crisp mid-tap
+    if (step === 3 || step === 10 || step === 12) {
+      this.toneAt(time, 370, 215, 0.055, "triangle", 0.08, this.musicBus, step === 10 ? 0.22 : -0.18);
+    }
+    // Electronic hat pulse
+    if (step % 2 === 0) {
+      this.noiseAt(time, 0.024, step % 4 === 0 ? 0.032 : 0.02, 5400, this.musicBus, step % 4 === 0 ? -0.14 : 0.14);
+    }
+    // Driving synth sub-bass
+    if (step === 0 || step === 4 || step === 8 || step === 12) {
+      const note = step === 8 ? 65.4 : step === 12 ? 73.4 : 55.0;
+      this.toneAt(time, note, note * 0.985, 0.19, "sawtooth", 0.038, this.musicBus);
+    }
+  }
+
   /**
-   * Zero-download procedural tabla + electronic driving arena groove (~126 BPM).
-   * Automatically starts during battle and stops on mute/gameover.
+   * Lookahead Web Audio scheduler locked strictly to AudioContext.currentTime.
+   * Immune to requestAnimationFrame spikes and JS timer drift.
    */
   public startBgm(): void {
     if (this.bgmTimer !== null) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
     this.bgmStep = 0;
-    const stepMs = 119; // ~126 BPM 16th-note pulse
-    this.bgmTimer = window.setInterval(() => {
-      if (this.muted) return;
-      const step = this.bgmStep % 16;
-      this.bgmStep += 1;
+    this.bgmNextNoteTime = ctx.currentTime + 0.04;
+    const sixteenthDur = 60 / this.bpm / 4;
 
-      // Dhol/tabla bayan low thump pattern: Dha - - Ge | Dha - Ti - | ...
-      if (step === 0 || step === 6 || step === 8 || step === 14) {
-        this.tone(step === 0 || step === 8 ? 112 : 96, 44, 0.14, "sine", 0.11);
+    this.bgmTimer = window.setInterval(() => {
+      if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+      // Guard against long background tab pauses causing burst catch-up
+      if (this.bgmNextNoteTime < this.ctx.currentTime - 0.1) {
+        this.bgmNextNoteTime = this.ctx.currentTime + 0.02;
       }
-      // Tabla dayan crisp mid-tap
-      if (step === 3 || step === 10 || step === 12) {
-        this.tone(360, 220, 0.055, "triangle", 0.065);
+      while (this.bgmNextNoteTime < this.ctx.currentTime + this.scheduleAheadS) {
+        this.scheduleBgmStep(this.bgmStep % 16, this.bgmNextNoteTime);
+        this.bgmStep += 1;
+        this.bgmNextNoteTime += sixteenthDur;
       }
-      // Electronic hat pulse
-      if (step % 2 === 0) {
-        this.noiseBurst(0.025, 0.024, 5200);
-      }
-      // Driving synth sub-bass
-      if (step === 0 || step === 4 || step === 8 || step === 12) {
-        const note = step === 8 ? 65.4 : step === 12 ? 73.4 : 55.0;
-        this.tone(note, note * 0.98, 0.19, "sawtooth", 0.032);
-      }
-    }, stepMs);
+    }, this.lookaheadMs);
   }
 
   public stopBgm(): void {
@@ -112,19 +231,59 @@ export class SoundEngine {
     }
   }
 
+  private duckMusic(durationS: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.musicDuck) return;
+    const now = ctx.currentTime;
+    const g = this.musicDuck.gain;
+    g.cancelScheduledValues(now);
+    g.setTargetAtTime(0.38, now, 0.02); // ~ -8.4 dB duck
+    g.setTargetAtTime(1.0, now + Math.max(0.25, durationS * 0.85), 0.18);
+  }
+
   private tryPlayVo(cue: SoundCue): void {
     if (this.muted || !VO_CUES.has(cue)) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.voBus) return;
     const key = `${this.lang}:${cue}`;
-    if (this.voMissing.has(key)) return;
-    const url = `./assets/vo/${this.lang}/${cue}.ogg`;
-    const audio = new Audio(url);
-    audio.volume = 0.9;
-    audio.onerror = () => {
-      this.voMissing.add(key);
-    };
-    audio.play().catch(() => {
-      this.voMissing.add(key);
-    });
+    const buf = this.voBuffers.get(key);
+    if (!buf) {
+      this.preloadVo();
+      return;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.92;
+    src.connect(gain);
+    gain.connect(this.voBus);
+    src.start();
+    this.duckMusic(buf.duration);
+  }
+
+  private toneAt(
+    startTime: number,
+    freqStart: number,
+    freqEnd: number,
+    dur: number,
+    type: OscillatorType,
+    gainVal: number,
+    bus: GainNode,
+    pan = 0
+  ): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freqStart, startTime);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(25, freqEnd), startTime + dur);
+    gain.gain.setValueAtTime(gainVal, startTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, startTime + dur);
+    osc.connect(gain);
+    this.connectWithPan(gain, bus, pan);
+    osc.start(startTime);
+    osc.stop(startTime + dur + 0.025);
   }
 
   private tone(
@@ -133,128 +292,132 @@ export class SoundEngine {
     dur: number,
     type: OscillatorType = "triangle",
     gainVal = 0.16,
-    delay = 0
+    delay = 0,
+    pan = 0
   ): void {
     const ctx = this.ensureContext();
-    if (!ctx) return;
-    const now = ctx.currentTime + delay;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freqStart, now);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(25, freqEnd), now + dur);
-    gain.gain.setValueAtTime(gainVal, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + dur + 0.02);
+    if (!ctx || !this.sfxBus) return;
+    this.toneAt(ctx.currentTime + delay, freqStart, freqEnd, dur, type, gainVal, this.sfxBus, pan);
   }
 
-  private noiseBurst(dur: number, gainVal = 0.14, freq = 1400): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const bufferSize = Math.floor(ctx.sampleRate * dur);
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+  private noiseAt(
+    startTime: number,
+    dur: number,
+    gainVal: number,
+    freq: number,
+    bus: GainNode,
+    pan = 0
+  ): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.noiseBuffer) return;
     const src = ctx.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = this.noiseBuffer;
     const filter = ctx.createBiquadFilter();
     filter.type = "bandpass";
     filter.frequency.value = freq;
+    filter.Q.value = 1.2;
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(gainVal, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+    gain.gain.setValueAtTime(gainVal, startTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, startTime + dur);
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
-    src.start();
+    this.connectWithPan(gain, bus, pan);
+    src.start(startTime);
+    src.stop(startTime + dur + 0.02);
   }
 
-  public play(cue: SoundCue): void {
+  private noiseBurst(dur: number, gainVal = 0.14, freq = 1400, pan = 0): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus) return;
+    this.noiseAt(ctx.currentTime, dur, gainVal, freq, this.sfxBus, pan);
+  }
+
+  public play(cue: SoundCue, pan = 0, gainScale = 1.0): void {
     if (this.muted) return;
+    const gs = Math.max(0.25, Math.min(1.4, gainScale));
     this.tryPlayVo(cue);
     switch (cue) {
       case "countdown":
-        this.tone(520, 480, 0.12, "square", 0.09);
+        this.tone(520, 480, 0.12, "square", 0.09 * gs, 0, pan);
         break;
       case "launch_perfect":
-        this.tone(440, 880, 0.18, "sawtooth", 0.14);
-        this.tone(660, 1320, 0.22, "triangle", 0.14, 0.07);
+        this.tone(440, 880, 0.18, "sawtooth", 0.14 * gs, 0, pan);
+        this.tone(660, 1320, 0.22, "triangle", 0.14 * gs, 0.07, pan);
         break;
       case "launch_go":
-        this.tone(440, 660, 0.16, "triangle", 0.14);
+        this.tone(440, 660, 0.16, "triangle", 0.14 * gs, 0, pan);
         break;
       case "deploy":
-        this.tone(180, 420, 0.15, "sawtooth", 0.14);
-        this.noiseBurst(0.12, 0.12, 900);
+        this.tone(180, 420, 0.15, "sawtooth", 0.14 * gs, 0, pan);
+        this.noiseBurst(0.12, 0.12 * gs, 900, pan);
         break;
       case "hit_light":
-        this.playBuffer("impact", 0.22, 1.15 + Math.random() * 0.2);
-        this.noiseBurst(0.06, 0.08, 1800);
-        this.tone(240, 90, 0.09, "square", 0.08);
+        this.playBuffer("impact", 0.22 * gs, 1.12 + Math.random() * 0.22, pan);
+        this.noiseBurst(0.06, 0.08 * gs, 1850, pan);
+        this.tone(245, 92, 0.09, "square", 0.075 * gs, 0, pan);
         break;
       case "hit_heavy":
-        this.playBuffer("impact", 0.42, 0.85 + Math.random() * 0.14);
-        this.noiseBurst(0.14, 0.14, 700);
-        this.tone(150, 42, 0.18, "sawtooth", 0.14);
+        this.playBuffer("impact", 0.42 * gs, 0.82 + Math.random() * 0.14, pan);
+        this.noiseBurst(0.14, 0.15 * gs, 680, pan);
+        this.tone(150, 40, 0.19, "sawtooth", 0.14 * gs, 0, pan);
         break;
       case "saw":
-        this.tone(260, 390, 0.12, "sawtooth", 0.08);
+        this.tone(260, 390, 0.12, "sawtooth", 0.08 * gs, 0, pan);
         break;
       case "hammer":
-        this.tone(210, 55, 0.22, "square", 0.16);
-        this.noiseBurst(0.12, 0.14, 520);
+        this.tone(210, 52, 0.24, "square", 0.16 * gs, 0, pan);
+        this.noiseBurst(0.13, 0.15 * gs, 500, pan);
         break;
       case "rocket":
-        this.noiseBurst(0.22, 0.11, 2200);
-        this.tone(420, 160, 0.2, "sawtooth", 0.09);
+        this.noiseBurst(0.22, 0.11 * gs, 2200, pan);
+        this.tone(420, 160, 0.2, "sawtooth", 0.09 * gs, 0, pan);
         break;
       case "dash":
-        this.playBuffer("skid", 0.18, 1.2);
-        this.tone(300, 740, 0.14, "sine", 0.1);
+        this.playBuffer("skid", 0.18 * gs, 1.18, pan);
+        this.tone(300, 740, 0.14, "sine", 0.1 * gs, 0, pan);
         break;
       case "emp":
-        this.tone(920, 120, 0.32, "sawtooth", 0.14);
+        this.tone(920, 120, 0.32, "sawtooth", 0.14 * gs, 0, pan);
         break;
       case "patch":
-        this.tone(380, 760, 0.18, "triangle", 0.12);
-        this.tone(520, 980, 0.18, "sine", 0.1, 0.08);
+        this.tone(380, 760, 0.18, "triangle", 0.12 * gs, 0, pan);
+        this.tone(520, 980, 0.18, "sine", 0.1 * gs, 0.08, pan);
         break;
       case "overdrive":
-        this.tone(220, 880, 0.38, "sawtooth", 0.16);
-        this.tone(330, 1100, 0.32, "triangle", 0.14, 0.08);
+        this.tone(220, 880, 0.38, "sawtooth", 0.16 * gs, 0, pan);
+        this.tone(330, 1100, 0.32, "triangle", 0.14 * gs, 0.08, pan);
         break;
       case "pad_pickup":
-        this.tone(540, 1080, 0.16, "triangle", 0.12);
+        this.tone(540, 1080, 0.16, "triangle", 0.12 * gs, 0, pan);
         break;
       case "crane_slam":
-        this.tone(95, 28, 0.35, "sawtooth", 0.24);
-        this.noiseBurst(0.28, 0.22, 340);
+        this.tone(95, 28, 0.36, "sawtooth", 0.24 * gs, 0, pan);
+        this.noiseBurst(0.28, 0.22 * gs, 320, pan);
         break;
       case "burst_ko":
-        this.tone(190, 35, 0.42, "sawtooth", 0.24);
-        this.noiseBurst(0.32, 0.24, 980);
-        // Stadium crowd roar swell!
-        this.noiseBurst(0.85, 0.16, 620);
+        this.tone(190, 35, 0.42, "sawtooth", 0.24 * gs, 0, pan);
+        this.noiseBurst(0.32, 0.24 * gs, 980, pan);
+        this.noiseBurst(0.45, 0.15 * gs, 620, 0);
+        this.duckMusic(0.9);
         break;
       case "ring_out":
-        this.tone(620, 180, 0.45, "triangle", 0.18);
+        this.tone(620, 180, 0.45, "triangle", 0.18 * gs, 0, pan);
         break;
       case "drain_ko":
-        this.tone(310, 70, 0.3, "square", 0.16);
-        this.noiseBurst(0.55, 0.12, 580);
+        this.tone(310, 70, 0.3, "square", 0.16 * gs, 0, pan);
+        this.noiseBurst(0.42, 0.12 * gs, 580, 0);
         break;
       case "victory":
-        this.tone(523, 523, 0.14, "triangle", 0.15, 0);
-        this.tone(659, 659, 0.14, "triangle", 0.15, 0.12);
-        this.tone(784, 1046, 0.3, "triangle", 0.18, 0.24);
-        this.noiseBurst(1.1, 0.14, 700);
+        this.tone(523, 523, 0.14, "triangle", 0.15 * gs, 0);
+        this.tone(659, 659, 0.14, "triangle", 0.15 * gs, 0.12);
+        this.tone(784, 1046, 0.3, "triangle", 0.18 * gs, 0.24);
+        this.noiseBurst(0.48, 0.14 * gs, 700, 0);
+        this.duckMusic(1.4);
         break;
       case "defeat":
-        this.tone(330, 260, 0.2, "sawtooth", 0.13, 0);
-        this.tone(220, 110, 0.38, "sawtooth", 0.13, 0.18);
+        this.tone(330, 260, 0.2, "sawtooth", 0.13 * gs, 0);
+        this.tone(220, 110, 0.38, "sawtooth", 0.13 * gs, 0.18);
+        this.duckMusic(1.2);
         break;
     }
   }

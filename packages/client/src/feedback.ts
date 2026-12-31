@@ -6,6 +6,7 @@ interface Particle {
   mesh: THREE.Mesh;
   active: boolean;
   isDebris: boolean;
+  bounced: boolean;
   vx: number;
   vy: number;
   vz: number;
@@ -13,6 +14,17 @@ interface Particle {
   maxLife: number;
   rotSpeed: number;
   gravity: number;
+}
+
+interface SmokePuff {
+  sprite: THREE.Sprite;
+  life: number;
+  maxLife: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  startScale: number;
+  endScale: number;
 }
 
 interface RingWave {
@@ -30,28 +42,37 @@ interface FloatingLabel {
   maxLife: number;
 }
 
-const MAX_SPARKS = 90;
-const MAX_DEBRIS = 40;
-const MAX_RINGS = 14;
+const MAX_SPARKS = 110;
+const MAX_DEBRIS = 44;
+const MAX_SMOKE = 28;
+const MAX_RINGS = 16;
 const MAX_LABELS = 14;
 
+const FWD_Z = new THREE.Vector3(0, 0, 1);
+
 /**
- * Zero-GC pooled FeedbackBus (MMFeedbacks-style juice primitives):
- * Reuses pre-allocated meshes & cached materials to eliminate frame stutters/lag
- * during intense multi-bot combat.
+ * Zero-GC pooled FeedbackBus upgraded to BloodStudio VFX craft:
+ * - Velocity-aligned stretched glowing spark streaks
+ * - Multi-shape metallic debris shards (wedge, torn plate, hex bolt) with bounce sparks
+ * - Soft radial smoke/dust puffs for impacts, dashes, and low-HP damage
+ * - Flash-safety-capped impactFlash pulse (≤ 2 strong flashes/sec)
+ * - Spatial stereo pan passed from impact X into SoundEngine
  */
 export class FeedbackBus {
   private particles: Particle[] = [];
+  private smoke: SmokePuff[] = [];
   private rings: RingWave[] = [];
   private labels: FloatingLabel[] = [];
-  private sparkGeo = new THREE.BoxGeometry(0.08, 0.08, 0.65);
-  private debrisGeo = new THREE.BoxGeometry(0.4, 0.26, 0.4);
-  private ringGeo = new THREE.RingGeometry(0.74, 1.0, 28);
+  private sparkGeo = new THREE.BoxGeometry(0.065, 0.065, 0.55);
+  private debrisGeos: THREE.BufferGeometry[];
+  private ringGeo = new THREE.RingGeometry(0.72, 1.0, 32);
   private matCache = new Map<string, THREE.MeshBasicMaterial>();
   private debrisMatCache = new Map<string, THREE.MeshStandardMaterial>();
   private flareSprites: Array<{ sprite: THREE.Sprite; life: number; maxLife: number; maxScale: number }> = [];
   private flareTex: THREE.CanvasTexture;
+  private smokeTex: THREE.CanvasTexture;
   private projTmp = new THREE.Vector3();
+  private velDir = new THREE.Vector3();
 
   public freezeTimer = 0;
   public slowMoTimer = 0;
@@ -61,26 +82,49 @@ export class FeedbackBus {
   public shakeDirZ = 0;
   public zoomBoost = 0;
   public fovBoost = 0;
+  public impactFlash = 0; // 0..1 screen/exposure pulse, capped for WCAG 2.3.1 flash safety
+  private lastFlashTimeMs = 0;
+  private lastImpactPan = 0;
 
   constructor(
     private scene: THREE.Scene,
     private floatingLayer: HTMLElement,
     private sound: SoundEngine
   ) {
-    // Soft radial glow sprite texture (Effekseer-style additive impact flash!)
+    // 3 distinct metallic debris silhouettes: torn plate, jagged wedge, hex bolt
+    this.debrisGeos = [
+      new THREE.BoxGeometry(0.46, 0.1, 0.34),
+      new THREE.ConeGeometry(0.24, 0.42, 4),
+      new THREE.CylinderGeometry(0.14, 0.14, 0.18, 6),
+    ];
+
+    // Soft radial glow sprite texture (additive impact flash)
     const fc = document.createElement("canvas");
     fc.width = 64;
     fc.height = 64;
     const fctx = fc.getContext("2d")!;
     const fg = fctx.createRadialGradient(32, 32, 2, 32, 32, 32);
     fg.addColorStop(0, "rgba(255,255,255,1)");
-    fg.addColorStop(0.35, "rgba(255,210,120,0.85)");
-    fg.addColorStop(1, "rgba(255,120,20,0)");
+    fg.addColorStop(0.32, "rgba(255,215,130,0.88)");
+    fg.addColorStop(1, "rgba(255,110,20,0)");
     fctx.fillStyle = fg;
     fctx.fillRect(0, 0, 64, 64);
     this.flareTex = new THREE.CanvasTexture(fc);
 
-    for (let i = 0; i < 10; i++) {
+    // Soft radial smoke/dust cloud texture
+    const sc = document.createElement("canvas");
+    sc.width = 64;
+    sc.height = 64;
+    const sctx = sc.getContext("2d")!;
+    const sg = sctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+    sg.addColorStop(0, "rgba(220,224,232,0.75)");
+    sg.addColorStop(0.55, "rgba(130,138,152,0.38)");
+    sg.addColorStop(1, "rgba(80,86,98,0)");
+    sctx.fillStyle = sg;
+    sctx.fillRect(0, 0, 64, 64);
+    this.smokeTex = new THREE.CanvasTexture(sc);
+
+    for (let i = 0; i < 12; i++) {
       const sp = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: this.flareTex,
@@ -92,7 +136,30 @@ export class FeedbackBus {
       );
       sp.visible = false;
       this.scene.add(sp);
-      this.flareSprites.push({ sprite: sp, life: 0, maxLife: 0.18, maxScale: 3.0 });
+      this.flareSprites.push({ sprite: sp, life: 0, maxLife: 0.16, maxScale: 3.0 });
+    }
+
+    for (let i = 0; i < MAX_SMOKE; i++) {
+      const sp = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: this.smokeTex,
+          transparent: true,
+          depthWrite: false,
+          opacity: 0.5,
+        })
+      );
+      sp.visible = false;
+      this.scene.add(sp);
+      this.smoke.push({
+        sprite: sp,
+        life: 0,
+        maxLife: 0.55,
+        vx: 0,
+        vy: 1,
+        vz: 0,
+        startScale: 0.6,
+        endScale: 2.2,
+      });
     }
 
     const defaultBasic = this.getBasicMat("#ffd166");
@@ -104,31 +171,34 @@ export class FeedbackBus {
         mesh,
         active: false,
         isDebris: false,
+        bounced: false,
         vx: 0,
         vy: 0,
         vz: 0,
         life: 0,
-        maxLife: 0.4,
+        maxLife: 0.36,
         rotSpeed: 0,
-        gravity: 16,
+        gravity: 18,
       });
     }
     const defaultDebris = this.getDebrisMat("#2b3342");
     for (let i = 0; i < MAX_DEBRIS; i++) {
-      const mesh = new THREE.Mesh(this.debrisGeo, defaultDebris);
+      const mesh = new THREE.Mesh(this.debrisGeos[i % this.debrisGeos.length], defaultDebris);
+      mesh.castShadow = true;
       mesh.visible = false;
       this.scene.add(mesh);
       this.particles.push({
         mesh,
         active: false,
         isDebris: true,
+        bounced: false,
         vx: 0,
         vy: 0,
         vz: 0,
         life: 0,
         maxLife: 1.0,
         rotSpeed: 0,
-        gravity: 15,
+        gravity: 16,
       });
     }
     for (let i = 0; i < MAX_RINGS; i++) {
@@ -138,6 +208,8 @@ export class FeedbackBus {
         transparent: true,
         opacity: 0.9,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
       });
       const mesh = new THREE.Mesh(this.ringGeo, mat);
       mesh.rotation.x = -Math.PI / 2;
@@ -154,7 +226,7 @@ export class FeedbackBus {
         color,
         blending: THREE.AdditiveBlending,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.95,
         depthWrite: false,
         toneMapped: false,
       });
@@ -166,10 +238,18 @@ export class FeedbackBus {
   private getDebrisMat(color: string): THREE.MeshStandardMaterial {
     let m = this.debrisMatCache.get(color);
     if (!m) {
-      m = new THREE.MeshStandardMaterial({ color, metalness: 0.55, roughness: 0.42 });
+      m = new THREE.MeshStandardMaterial({ color, metalness: 0.72, roughness: 0.32 });
       this.debrisMatCache.set(color, m);
     }
     return m;
+  }
+
+  private triggerFlash(strength: number): void {
+    // BloodStudio QA / WCAG 2.3.1: keep strong flashes <= 2 per sliding second
+    const now = performance.now();
+    if (now - this.lastFlashTimeMs < 480) return;
+    this.lastFlashTimeMs = now;
+    this.impactFlash = Math.min(0.65, Math.max(this.impactFlash, strength));
   }
 
   public emit(events: FeedbackEvent[]): void {
@@ -188,10 +268,17 @@ export class FeedbackBus {
           this.fovBoost = Math.max(this.fovBoost, Math.min(8, e.amount * 2.4));
           break;
         case "sparks":
-          this.spawnSparks(e.x, e.y, e.z, e.color, Math.min(14, e.count), e.speed ?? 6);
+          this.lastImpactPan = Math.max(-0.78, Math.min(0.78, e.x / 18));
+          this.spawnSparks(e.x, e.y, e.z, e.color, Math.min(16, e.count), e.speed ?? 6.5);
+          if (e.count >= 8) {
+            this.spawnSmoke(e.x, e.y * 0.5 + 0.25, e.z, "#c8cfd8", 2, 0.55, 2.1);
+          }
           break;
         case "burstDebris":
+          this.lastImpactPan = Math.max(-0.78, Math.min(0.78, e.x / 18));
           this.spawnDebris(e.x, e.y, e.z, e.color);
+          this.spawnSmoke(e.x, e.y + 0.3, e.z, "#6b7280", 4, 0.9, 3.4);
+          this.triggerFlash(0.5);
           break;
         case "ringWave":
           this.spawnRing(e.x, e.z, e.color, e.maxRadius);
@@ -200,7 +287,7 @@ export class FeedbackBus {
           this.spawnText(e.x, e.y, e.z, e.text, e.color, e.scale ?? 1);
           break;
         case "soundEvent":
-          this.sound.play(e.cue);
+          this.sound.play(e.cue, this.lastImpactPan);
           if (e.cue === "dash") this.fovBoost = Math.max(this.fovBoost, 7.5);
           break;
         case "slowMo":
@@ -208,23 +295,53 @@ export class FeedbackBus {
           this.slowMoTimer = e.ms / 1000;
           break;
         case "impactFlash":
+          this.triggerFlash(0.32);
           break;
       }
     }
   }
 
+  public spawnSmoke(
+    x: number,
+    y: number,
+    z: number,
+    color: string,
+    count: number,
+    startScale = 0.5,
+    endScale = 2.0
+  ): void {
+    let spawned = 0;
+    for (let i = 0; i < this.smoke.length && spawned < count; i++) {
+      const s = this.smoke[i];
+      if (s.life > 0) continue;
+      s.life = 0.42 + Math.random() * 0.26;
+      s.maxLife = s.life;
+      s.vx = (Math.random() - 0.5) * 1.8;
+      s.vy = 1.1 + Math.random() * 1.5;
+      s.vz = (Math.random() - 0.5) * 1.8;
+      s.startScale = startScale;
+      s.endScale = endScale + Math.random() * 0.6;
+      s.sprite.position.set(x + (Math.random() - 0.5) * 0.35, y, z + (Math.random() - 0.5) * 0.35);
+      s.sprite.scale.setScalar(startScale);
+      const mat = s.sprite.material as THREE.SpriteMaterial;
+      mat.color.set(color);
+      mat.opacity = 0.55;
+      s.sprite.visible = true;
+      spawned++;
+    }
+  }
+
   private spawnSparks(x: number, y: number, z: number, color: string, count: number, speed: number): void {
-    // Trigger one crisp Effekseer-style additive impact flash flare on heavy bursts!
     if (count >= 6) {
       const fl = this.flareSprites.find((f) => f.life <= 0);
       if (fl) {
-        fl.life = 0.18;
-        fl.maxLife = 0.18;
-        fl.maxScale = count >= 12 ? 3.8 : 2.2;
+        fl.life = 0.16;
+        fl.maxLife = 0.16;
+        fl.maxScale = count >= 12 ? 4.1 : 2.3;
         fl.sprite.position.set(x, y, z);
-        fl.sprite.scale.setScalar(0.8);
+        fl.sprite.scale.setScalar(0.9);
         (fl.sprite.material as THREE.SpriteMaterial).color.set(color);
-        (fl.sprite.material as THREE.SpriteMaterial).opacity = 0.95;
+        (fl.sprite.material as THREE.SpriteMaterial).opacity = 0.96;
         fl.sprite.visible = true;
       }
     }
@@ -234,40 +351,44 @@ export class FeedbackBus {
       const p = this.particles[i];
       if (p.isDebris || p.active) continue;
       p.active = true;
+      p.bounced = false;
       p.mesh.material = mat;
       p.mesh.position.set(x, y, z);
-      p.mesh.scale.setScalar(1);
       p.mesh.visible = true;
       const a = Math.random() * Math.PI * 2;
-      const spd = speed * (0.45 + Math.random() * 0.75);
+      const spd = speed * (0.5 + Math.random() * 0.85);
       p.vx = Math.cos(a) * spd;
-      p.vy = 2.8 + Math.random() * 5.2;
+      p.vy = 2.6 + Math.random() * 5.8;
       p.vz = Math.sin(a) * spd;
-      p.life = 0.28 + Math.random() * 0.18;
+      p.life = 0.24 + Math.random() * 0.2;
       p.maxLife = p.life;
-      p.rotSpeed = 9 + Math.random() * 11;
+      p.rotSpeed = 0;
+      this.velDir.set(p.vx, p.vy, p.vz).normalize();
+      p.mesh.quaternion.setFromUnitVectors(FWD_Z, this.velDir);
+      p.mesh.scale.set(1, 1, 0.55 + spd * 0.12);
       spawned++;
     }
   }
 
   private spawnDebris(x: number, y: number, z: number, color: string): void {
     let spawned = 0;
-    for (let i = 0; i < this.particles.length && spawned < 9; i++) {
+    for (let i = 0; i < this.particles.length && spawned < 11; i++) {
       const p = this.particles[i];
       if (!p.isDebris || p.active) continue;
       p.active = true;
-      p.mesh.material = this.getDebrisMat(spawned % 2 === 0 ? color : "#2b3342");
+      p.bounced = false;
+      p.mesh.material = this.getDebrisMat(spawned % 2 === 0 ? color : "#374151");
       p.mesh.position.set(x, y, z);
-      p.mesh.scale.setScalar(1);
+      p.mesh.scale.setScalar(0.85 + Math.random() * 0.45);
       p.mesh.visible = true;
       const a = Math.random() * Math.PI * 2;
-      const spd = 5 + Math.random() * 7;
+      const spd = 5.2 + Math.random() * 7.5;
       p.vx = Math.cos(a) * spd;
-      p.vy = 5.5 + Math.random() * 5;
+      p.vy = 5.6 + Math.random() * 5.4;
       p.vz = Math.sin(a) * spd;
-      p.life = 0.85 + Math.random() * 0.3;
+      p.life = 0.9 + Math.random() * 0.35;
       p.maxLife = p.life;
-      p.rotSpeed = 8 + Math.random() * 10;
+      p.rotSpeed = 7 + Math.random() * 11;
       spawned++;
     }
   }
@@ -282,7 +403,7 @@ export class FeedbackBus {
       r.maxRadius = maxRadius;
       const mat = r.mesh.material as THREE.MeshBasicMaterial;
       mat.color.set(color);
-      mat.opacity = 0.9;
+      mat.opacity = 0.92;
       r.mesh.position.set(x, 0.14, z);
       r.mesh.scale.setScalar(0.3);
       r.mesh.visible = true;
@@ -318,6 +439,7 @@ export class FeedbackBus {
     this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 2.8);
     this.zoomBoost = Math.max(0, this.zoomBoost - dt * 7.5);
     this.fovBoost = Math.max(0, this.fovBoost - dt * 16.0);
+    this.impactFlash = Math.max(0, this.impactFlash - dt * 5.2);
 
     for (let i = 0; i < this.particles.length; i++) {
       const p = this.particles[i];
@@ -335,12 +457,45 @@ export class FeedbackBus {
       if (p.mesh.position.y < 0.12) {
         p.mesh.position.y = 0.12;
         p.vy *= -0.45;
-        p.vx *= 0.7;
-        p.vz *= 0.7;
+        p.vx *= 0.72;
+        p.vz *= 0.72;
+        if (p.isDebris && !p.bounced) {
+          p.bounced = true;
+          this.spawnSparks(p.mesh.position.x, 0.16, p.mesh.position.z, "#ffd166", 2, 3.8);
+        }
       }
-      p.mesh.rotation.x += p.rotSpeed * dt;
-      p.mesh.rotation.y += p.rotSpeed * dt;
-      p.mesh.scale.setScalar(Math.max(0.08, p.life / p.maxLife));
+      const lifeFrac = Math.max(0.08, p.life / p.maxLife);
+      if (p.isDebris) {
+        p.mesh.rotation.x += p.rotSpeed * dt;
+        p.mesh.rotation.y += p.rotSpeed * dt;
+        p.mesh.scale.setScalar(lifeFrac);
+      } else {
+        // Velocity-aligned streak spark
+        const spd = Math.hypot(p.vx, p.vy, p.vz);
+        if (spd > 0.05) {
+          this.velDir.set(p.vx / spd, p.vy / spd, p.vz / spd);
+          p.mesh.quaternion.setFromUnitVectors(FWD_Z, this.velDir);
+        }
+        p.mesh.scale.set(lifeFrac, lifeFrac, Math.max(0.25, (0.4 + spd * 0.11) * lifeFrac));
+      }
+    }
+
+    for (let i = 0; i < this.smoke.length; i++) {
+      const s = this.smoke[i];
+      if (s.life <= 0) continue;
+      s.life -= dt;
+      if (s.life <= 0) {
+        s.sprite.visible = false;
+        continue;
+      }
+      const prog = 1 - s.life / s.maxLife;
+      s.sprite.position.x += s.vx * dt;
+      s.sprite.position.y += s.vy * dt;
+      s.sprite.position.z += s.vz * dt;
+      s.vx *= 0.94;
+      s.vz *= 0.94;
+      s.sprite.scale.setScalar(s.startScale + (s.endScale - s.startScale) * prog);
+      (s.sprite.material as THREE.SpriteMaterial).opacity = (1 - prog) * 0.48;
     }
 
     for (let i = 0; i < this.flareSprites.length; i++) {
@@ -352,7 +507,7 @@ export class FeedbackBus {
         continue;
       }
       const prog = 1 - fl.life / fl.maxLife;
-      fl.sprite.scale.setScalar(0.8 + prog * fl.maxScale);
+      fl.sprite.scale.setScalar(0.85 + prog * fl.maxScale);
       (fl.sprite.material as THREE.SpriteMaterial).opacity = (1 - prog) * 0.92;
     }
 
@@ -367,7 +522,7 @@ export class FeedbackBus {
       }
       const prog = 1 - r.life / r.maxLife;
       r.mesh.scale.setScalar(0.3 + prog * r.maxRadius);
-      (r.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - prog) * 0.9;
+      (r.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - prog) * 0.92;
     }
 
     const w = window.innerWidth;
@@ -393,6 +548,10 @@ export class FeedbackBus {
       p.active = false;
       p.mesh.visible = false;
     }
+    for (const s of this.smoke) {
+      s.life = 0;
+      s.sprite.visible = false;
+    }
     for (const r of this.rings) {
       r.active = false;
       r.mesh.visible = false;
@@ -400,5 +559,6 @@ export class FeedbackBus {
     for (const l of this.labels) l.el.remove();
     this.labels = [];
     this.fovBoost = 0;
+    this.impactFlash = 0;
   }
 }

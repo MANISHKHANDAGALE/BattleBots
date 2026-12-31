@@ -4,6 +4,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import {
   ARENA_LIST,
   BACK_PARTS,
@@ -221,12 +222,12 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.02;
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = 1.08;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0f1928);
-scene.fog = new THREE.Fog(0x0f1928, 72, 210);
+scene.background = new THREE.Color(0x0b1220);
+scene.fog = new THREE.Fog(0x0b1220, 68, 195);
 
 // Studio PMREM + Dynamic CubeCamera Reflection Probe (reflects each stadium's REAL sky & neon!)
 const pmrem = new THREE.PMREMGenerator(renderer);
@@ -247,34 +248,76 @@ function refreshDynamicEnvMap(): void {
 const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 260);
 camera.position.set(0, 14, 18);
 
-scene.add(new THREE.HemisphereLight(0xffe9c7, 0x162438, 1.05));
-const sun = new THREE.DirectionalLight(0xffe3b3, 1.55);
+// BloodStudio 3-point stadium rig: lower hemi fill so shadows sculpt form, crisp 2048 key + strong cyan rim
+scene.add(new THREE.HemisphereLight(0xffe9c7, 0x101c2e, 0.48));
+const sun = new THREE.DirectionalLight(0xffe1ad, 1.95);
 sun.position.set(14, 26, 12);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.camera.near = 2;
-sun.shadow.camera.far = 70;
-sun.shadow.camera.left = -24;
-sun.shadow.camera.right = 24;
-sun.shadow.camera.top = 24;
-sun.shadow.camera.bottom = -24;
-sun.shadow.bias = -0.0005;
+sun.shadow.camera.far = 72;
+sun.shadow.camera.left = -18;
+sun.shadow.camera.right = 18;
+sun.shadow.camera.top = 18;
+sun.shadow.camera.bottom = -18;
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.035;
 scene.add(sun);
-const rim = new THREE.DirectionalLight(0x00d1ff, 0.72);
-rim.position.set(-16, 10, -16);
+scene.add(sun.target);
+const rim = new THREE.DirectionalLight(0x22d8ff, 0.98);
+rim.position.set(-16, 11, -16);
 scene.add(rim);
 
-// Selective Half-Res Bloom (CPP look-dev: only emissive visors, neon walls, boost strips & sparks glow!)
+// Selective Half-Res Bloom + BloodStudio Grade Pass (subtle vignette + dither grain + capped impact flash)
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2)),
-  0.16,
-  0.34,
-  1.08
+  0.18,
+  0.32,
+  1.12
 );
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
+const gradePass = new ShaderPass({
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uFlash: { value: 0 },
+    uVignette: { value: 0.24 },
+    uGrain: { value: 0.012 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform float uFlash;
+    uniform float uVignette;
+    uniform float uGrain;
+    varying vec2 vUv;
+    float hash12(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+    void main() {
+      vec4 col = texture2D(tDiffuse, vUv);
+      vec2 d = vUv - 0.5;
+      float vig = 1.0 - smoothstep(0.32, 0.88, length(d)) * uVignette;
+      float n = (hash12(vUv * 1024.0 + fract(uTime) * 113.0) - 0.5) * uGrain;
+      vec3 rgb = col.rgb * vig + n;
+      rgb += vec3(1.0, 0.94, 0.84) * (uFlash * 0.16);
+      gl_FragColor = vec4(clamp(rgb, 0.0, 1.0), col.a);
+    }
+  `,
+});
+composer.addPass(gradePass);
 
 let arena = buildArena(save.arena);
 scene.add(arena.group);
@@ -1568,8 +1611,11 @@ function animate(now: number): void {
       }
       // Hurt-bot smoke/sparks (<50% HP) + tire drift dust!
       if (bot.alive && phase === "battle") {
-        if (bot.hp < bot.maxHp * 0.5 && Math.random() < 0.18) {
-          feedback.emit([{ type: "sparks", x: bot.x, y: bot.y + 0.9, z: bot.z, color: "#4a5568", count: 1, speed: 2.2 }]);
+        if (bot.hp < bot.maxHp * 0.5 && Math.random() < 0.16) {
+          feedback.spawnSmoke(bot.x, bot.y + 0.85, bot.z, bot.hp < bot.maxHp * 0.25 ? "#2f3542" : "#64748b", 1, 0.42, 1.65);
+          if (bot.hp < bot.maxHp * 0.3 && Math.random() < 0.35) {
+            feedback.emit([{ type: "sparks", x: bot.x, y: bot.y + 0.75, z: bot.z, color: "#ff7a18", count: 2, speed: 4.5 }]);
+          }
         }
         const spd = Math.hypot(bot.vx, bot.vz);
         if (bot.loadout.back === "nitro_thrusters" && spd > 2.5 && Math.random() < (bot.overdriveTimer > 0 ? 0.85 : 0.42)) {
@@ -1749,9 +1795,16 @@ function animate(now: number): void {
         camera.lookAt(focusX, 0.55, focusZ);
       }
     }
+    // Keep 2048 shadow frustum locked tightly around the active player/brawl
+    if (player.alive) {
+      sun.target.position.set(player.x * 0.45, 0, player.z * 0.45);
+      sun.position.set(player.x * 0.45 + 14, 26, player.z * 0.45 + 12);
+    }
   }
 
   feedback.update(rawDt, camera);
+  gradePass.uniforms.uTime.value = elapsed;
+  gradePass.uniforms.uFlash.value = feedback.impactFlash;
   composer.render();
 }
 
