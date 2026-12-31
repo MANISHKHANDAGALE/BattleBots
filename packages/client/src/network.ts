@@ -34,6 +34,8 @@ export class NetworkClient {
   public inviteCode: string | null = null;
   public sessionId: string | null = null;
   public connected = false;
+  private nextInputSeq = 1;
+  private pendingInputs: Array<{ seq: number; input: BotInput; ts: number }> = [];
 
   private isLocalOrLan(host: string): boolean {
     return (
@@ -90,9 +92,14 @@ export class NetworkClient {
       });
       room.onMessage("match_start", (payload) => {
         this.inviteCode = payload.inviteCode;
+        this.nextInputSeq = 1;
+        this.pendingInputs.length = 0;
         cb.onMatchStart?.(payload);
       });
       room.onMessage("snapshot", (payload) => {
+        if (typeof payload?.lastAckedSeq === "number") {
+          this.ackInput(payload.lastAckedSeq);
+        }
         cb.onSnapshot?.(payload);
       });
       room.onLeave(() => {
@@ -108,10 +115,26 @@ export class NetworkClient {
     }
   }
 
-  public sendInput(input: BotInput): void {
-    if (this.room && this.connected) {
-      this.room.send("input", input);
+  public sendInput(input: BotInput): number {
+    const seq = this.nextInputSeq++;
+    this.pendingInputs.push({ seq, input, ts: performance.now() });
+    if (this.pendingInputs.length > 60) {
+      this.pendingInputs.shift();
     }
+    if (this.room && this.connected) {
+      this.room.send("input", { ...input, seq });
+    }
+    return seq;
+  }
+
+  public ackInput(lastAckedSeq: number): void {
+    while (this.pendingInputs.length > 0 && this.pendingInputs[0].seq <= lastAckedSeq) {
+      this.pendingInputs.shift();
+    }
+  }
+
+  public getPendingInputs(): ReadonlyArray<{ seq: number; input: BotInput; ts: number }> {
+    return this.pendingInputs;
   }
 
   public startNow(): void {
@@ -127,6 +150,8 @@ export class NetworkClient {
   }
 
   public disconnect(): void {
+    this.pendingInputs.length = 0;
+    this.nextInputSeq = 1;
     if (this.room) {
       this.room.leave().catch(() => {});
       this.room = null;

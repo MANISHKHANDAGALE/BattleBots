@@ -362,6 +362,20 @@ export function computeAiInput(bot: BotState, state: SimulationState, cfg: Remot
     input.patch = true;
   }
 
+  // Dodge armed enemy mines (Artificial Intelligence for Games — hazard avoidance)
+  for (const m of state.mines) {
+    if (m.ownerId === bot.id) continue;
+    const mx = bot.x - m.x;
+    const mz = bot.z - m.z;
+    const md = Math.hypot(mx, mz);
+    const dangerR = m.radius + 3.2;
+    if (md > 0.05 && md < dangerR) {
+      const push = (1 - md / dangerR) * 1.65;
+      input.moveX += (mx / md) * push;
+      input.moveZ += (mz / md) * push;
+    }
+  }
+
   if (bot.hp < bot.maxHp * 0.55) {
     const repair = state.pads.find((p) => p.type === "repair" && p.cooldown <= 0);
     if (repair) {
@@ -372,6 +386,22 @@ export function computeAiInput(bot: BotState, state: SimulationState, cfg: Remot
         input.moveX += rx / rd;
         input.moveZ += rz / rd;
       }
+    }
+  } else if (!bot.heldItem) {
+    // Opportunistically grab nearby alive Mystery / Charge crates
+    let bestCrateDist = 8.2;
+    let bestCrate: { x: number; z: number } | null = null;
+    for (const cr of state.crates) {
+      if (!cr.alive) continue;
+      const cd = Math.hypot(cr.x - bot.x, cr.z - bot.z);
+      if (cd < bestCrateDist) {
+        bestCrateDist = cd;
+        bestCrate = cr;
+      }
+    }
+    if (bestCrate && bestCrateDist > 0.5) {
+      input.moveX += ((bestCrate.x - bot.x) / bestCrateDist) * 0.58;
+      input.moveZ += ((bestCrate.z - bot.z) / bestCrateDist) * 0.58;
     }
   }
 
@@ -407,8 +437,10 @@ export function computeAiInput(bot: BotState, state: SimulationState, cfg: Remot
       input.moveX -= dirX * 0.62;
       input.moveZ -= dirZ * 0.62;
     } else {
-      input.moveX += -dirZ * 0.52 + dirX * 0.18;
-      input.moveZ += dirX * 0.52 + dirZ * 0.18;
+      // Melee bots bias slightly toward opponent's unarmored flank/rear
+      const flankSign = bot.id.charCodeAt(bot.id.length - 1) % 2 === 0 ? 1 : -1;
+      input.moveX += (-dirZ * 0.58 * flankSign) + dirX * 0.22;
+      input.moveZ += (dirX * 0.58 * flankSign) + dirZ * 0.22;
     }
 
     if (d < 3.4 && bot.attackCd <= 0 && Math.random() < 0.085) {
