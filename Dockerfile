@@ -10,7 +10,8 @@ COPY packages/client/package.json ./packages/client/
 
 RUN npm install
 
-# Copy shared & server source and build server
+# Copy shared & server source (+ root tsconfig.base.json!) and build server
+COPY tsconfig.base.json ./
 COPY packages/shared ./packages/shared
 COPY packages/server ./packages/server
 
