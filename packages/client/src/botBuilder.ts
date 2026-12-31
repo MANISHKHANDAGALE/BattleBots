@@ -1695,35 +1695,40 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     return rig;
   }
 
-  // Wire our 6 inspected 60kg Bloodshot hero archetypes (zero overlapping fallback meshes!)
-  // Works BOTH for preset bots AND in Garage custom builds where presetId is cleared.
-  const HERO_BLOODSHOT_BOTS = new Set(["baagh", "gajraj", "lohar", "mayura", "toofan", "indra"]);
-  if (HERO_BLOODSHOT_BOTS.has(loadout.body)) {
-    const heroMount = new THREE.Group();
-    root.add(heroMount);
-    loadGlbPart(`bots/${loadout.body}`, { __accent: livery.primary }, (glbHero) => {
+  // Modular Bloodshot OpenPBR chassis architecture (ZERO overlapping old procedural hulls!).
+  // Keeps FRONT, UPPER, SIDE, BACK, COLOR (__accent), and PBR textures 100% live & equippable!
+  const CHASSIS_MAP: Record<string, string> = {
+    baagh: "chassis_baagh",
+    gajraj: "chassis_gajraj",
+    lohar: "chassis_lohar",
+    mayura: "chassis_mayura",
+    toofan: "chassis_toofan",
+    indra: "chassis_indra",
+    bijli: "chassis_toofan",
+    kabadi: "chassis_lohar",
+    garuda: "chassis_baagh",
+    rakshasa: "chassis_gajraj",
+    trishul: "chassis_indra",
+  };
+  const modChassisName = CHASSIS_MAP[loadout.body];
+  if (modChassisName) {
+    // Snapshot the index of frontGroup so we hide ONLY the old procedural chassis + old wheels
+    // while keeping frontGroup, upperGroup, SIDE, BACK, visor/effects LIVE!
+    const frontIdx = bodyGroup.children.indexOf(frontGroup);
+    loadGlbPart(`chassis/${modChassisName}`, { __accent: livery.primary }, (glbChassis) => {
       rig.hasGlb = true;
-      bodyGroup.visible = false;
-      glbHero.scale.setScalar(1.12);
-      glbHero.position.set(0, 0.0, 0);
-      heroMount.add(glbHero);
+      for (let i = 0; i < frontIdx; i++) {
+        const c = bodyGroup.children[i];
+        if (c) c.visible = false;
+      }
+      glbChassis.scale.setScalar(1.08);
+      glbChassis.position.set(0, 0.0, 0);
+      bodyGroup.add(glbChassis);
+      // Seat FRONT & UPPER sockets cleanly onto the low-slung Bloodshot chassis deck!
+      frontGroup.position.set(-0.22, 0.02, 0);
+      upperGroup.position.set(-0.04, 0.50, 0);
     });
     return rig;
-  }
-
-  // Fallback for other chassis slots: load modular Bloodshot *_body GLBs
-  if (
-    loadout.body === "baagh" ||
-    loadout.body === "gajraj" ||
-    loadout.body === "lohar" ||
-    loadout.body === "mayura"
-  ) {
-    loadGlbPart(`${loadout.body}_body`, { __accent: livery.primary }, (glbHull) => {
-      chassis.visible = false;
-      glbHull.scale.setScalar(1.06);
-      glbHull.position.set(0, 0.04, 0);
-      bodyGroup.add(glbHull);
-    });
   }
   return rig;
 }
