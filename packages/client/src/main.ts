@@ -84,17 +84,21 @@ function makeDefaultCallsign(): string {
 const SAVE_KEY = "jugaad_wars_save_v3";
 
 function loadSave(): SaveData {
+  const HERO_UNLOCKS: BodyId[] = ["lohar", "baagh", "gajraj", "mayura", "toofan", "indra"] as BodyId[];
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SaveData>;
       if (parsed.loadout) {
+        const mergedBodies = Array.from(
+          new Set<BodyId>([...(parsed.unlockedBodies ?? []), ...HERO_UNLOCKS])
+        );
         return {
           playerName: parsed.playerName?.trim() || makeDefaultCallsign(),
           scrap: parsed.scrap ?? 120,
           wins: parsed.wins ?? 0,
           loadout: parsed.loadout,
-          unlockedBodies: parsed.unlockedBodies ?? ["lohar", "baagh", "gajraj", "mayura"],
+          unlockedBodies: mergedBodies,
           unlockedLiveries: parsed.unlockedLiveries ?? ["agni", "bijli"],
           arena: ARENA_LIST.some((a) => a.id === parsed.arena) ? (parsed.arena as ArenaId) : "mumbai_dockyard",
           lang: parsed.lang === "hi" ? "hi" : "en",
@@ -112,8 +116,8 @@ function loadSave(): SaveData {
     playerName: makeDefaultCallsign(),
     scrap: 120,
     wins: 0,
-    loadout: { body: "lohar", front: "phatak_wedge", upper: "aari_saw", garage: "agni" },
-    unlockedBodies: ["lohar", "baagh", "gajraj", "mayura"],
+    loadout: { body: "baagh", front: "phatak_wedge", upper: "aari_saw", garage: "agni" },
+    unlockedBodies: HERO_UNLOCKS,
     unlockedLiveries: ["agni", "bijli"],
     arena: "mumbai_dockyard",
     lang: "en",
