@@ -1089,10 +1089,10 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     w.add(rim);
     const spoke = new THREE.Mesh(new THREE.BoxGeometry(wheelR * 1.0, 0.06, isMayura ? 0.25 : 0.33), secondaryMat);
     w.add(spoke);
-    // Attach real modular Sculta treaded wheel GLB onto the spinning pivot!
+    // Attach real modular Sculta treaded wheel GLB onto the spinning pivot (hide flat cylinder fallback)!
     if (!isMayura) {
       loadGlbPart("wheel_offroad", { rim_accent: livery.trim }, (glbWheel) => {
-        w.visible = true;
+        (w.material as THREE.MeshStandardMaterial).visible = false;
         glbWheel.scale.setScalar(1.08);
         w.clear();
         w.add(glbWheel);
@@ -1143,6 +1143,7 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     loadGlbPart("attachments/tesla_ram", { __accent: livery.trim }, (glb) => {
       frontGroup.clear();
       glb.scale.setScalar(1.06);
+      glb.position.set(0.22, 0, 0);
       frontGroup.add(glb);
     });
   } else if (loadout.front === "twin_blasters") {
@@ -1508,6 +1509,7 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     upperGroup.add(cap);
     loadGlbPart("upper_hammer", { accent: livery.trim, __accent: livery.trim }, (glb) => {
       upperGroup.clear();
+      glb.position.set(0.06, 0.06, 0);
       upperGroup.add(glb);
     });
   } else if (loadout.upper === "vajra_mortar") {
@@ -1815,12 +1817,13 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
         }
       });
     }
-    // Upgrade remaining FRONT & UPPER weapons with beveled Bloodshot OpenPBR GLBs!
+    // Upgrade remaining FRONT & UPPER weapons with beveled Bloodshot OpenPBR GLBs (aligned flush forward!)
     const BLOODSHOT_EXTRA_FRONT = new Set(["kawach_shield", "spike_forks", "twin_blasters", "flame_plow"]);
     if (BLOODSHOT_EXTRA_FRONT.has(loadout.front)) {
       loadGlbPart(`weapons/${loadout.front}`, { __accent: livery.trim }, (glbFront) => {
         frontGroup.clear();
         glbFront.scale.setScalar(1.04);
+        glbFront.position.set(0.22, 0, 0);
         frontGroup.add(glbFront);
       });
     }
