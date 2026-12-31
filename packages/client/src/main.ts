@@ -223,7 +223,8 @@ sound.lang = save.lang;
 
 // === THREE.JS SETUP ===
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+const IS_MOBILE = window.matchMedia?.("(pointer: coarse)").matches || window.innerWidth <= 820 || navigator.maxTouchPoints > 1;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 1.0 : 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -259,7 +260,7 @@ scene.add(hemiLight);
 const sun = new THREE.DirectionalLight(0xffe1ad, 1.95);
 sun.position.set(14, 26, 12);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(IS_MOBILE ? 1024 : 2048, IS_MOBILE ? 1024 : 2048);
 sun.shadow.camera.near = 2;
 sun.shadow.camera.far = 72;
 sun.shadow.camera.left = -18;
@@ -642,11 +643,17 @@ function updateJoystick(e: PointerEvent): void {
   touchMoveX = dx / max;
   touchMoveZ = dy / max;
 }
-document.getElementById("t-atk")!.addEventListener("pointerdown", () => (touchAttack = true));
-document.getElementById("t-atk")!.addEventListener("pointerup", () => (touchAttack = false));
-document.getElementById("t-dash")!.addEventListener("pointerdown", () => (queuedDash = true));
-document.getElementById("t-emp")!.addEventListener("pointerdown", () => (queuedEmp = true));
-document.getElementById("t-ult")!.addEventListener("pointerdown", () => (queuedUlt = true));
+const tAtkBtn = document.getElementById("t-atk")!;
+tAtkBtn.addEventListener("pointerdown", () => { sound.unlock(); touchAttack = true; });
+tAtkBtn.addEventListener("pointerup", () => (touchAttack = false));
+tAtkBtn.addEventListener("pointercancel", () => (touchAttack = false));
+tAtkBtn.addEventListener("pointerleave", () => (touchAttack = false));
+document.getElementById("t-dash")!.addEventListener("pointerdown", () => { sound.unlock(); queuedDash = true; });
+document.getElementById("t-emp")!.addEventListener("pointerdown", () => { sound.unlock(); queuedEmp = true; });
+document.getElementById("t-side")?.addEventListener("pointerdown", () => { sound.unlock(); queuedSideAction = true; });
+document.getElementById("t-patch")?.addEventListener("pointerdown", () => { sound.unlock(); queuedPatch = true; });
+document.getElementById("t-item")?.addEventListener("pointerdown", () => { sound.unlock(); queuedUseItem = true; });
+document.getElementById("t-ult")!.addEventListener("pointerdown", () => { sound.unlock(); queuedUlt = true; });
 
 // === HELPERS ===
 function hideAllModals(): void {
