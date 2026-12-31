@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
+import { loadGlbPart } from "./glbLoader.js";
 import {
   DEFAULT_REMOTE_CONFIG,
   type ArenaId,
@@ -1076,6 +1077,27 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
   );
   craneLoad.visible = false;
   group.add(craneLoad);
+  const arenaTheme = ARENA_THEMES[arenaId] ?? ARENA_THEMES.mumbai_dockyard;
+  // Upgrade crane drop-hammer with Bloodshot PBR GLB
+  loadGlbPart("arena/arena_crane", { __accent: arenaTheme.hazardColor }, (glbCrane) => {
+    (craneLoad.material as THREE.MeshStandardMaterial).visible = false;
+    glbCrane.position.y = -0.75;
+    glbCrane.scale.setScalar(1.05);
+    craneLoad.add(glbCrane);
+  });
+
+  // 6 perimeter Bloodshot floodlight truss towers framing every stadium skyline!
+  const towerCount = 6;
+  const towerDist = DEFAULT_REMOTE_CONFIG.arenaRadius + 6.5;
+  for (let i = 0; i < towerCount; i++) {
+    const a = (i / towerCount) * Math.PI * 2 + Math.PI / 6;
+    loadGlbPart("arena/arena_light_tower", { __accent: arenaTheme.hazardColor }, (tower) => {
+      tower.position.set(Math.cos(a) * towerDist, -0.2, Math.sin(a) * towerDist);
+      tower.rotation.y = -a - Math.PI / 2;
+      tower.scale.setScalar(1.18);
+      group.add(tower);
+    });
+  }
 
   const padMeshes = new Map<string, THREE.Group>();
   const pillarMeshes = new Map<string, THREE.Group>();
@@ -1129,6 +1151,12 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
         );
         ring.position.y = 0.56;
         pg.add(core, ring);
+        loadGlbPart("arena/arena_pillar", { __accent: arenaTheme.hazardColor }, (glbPillar) => {
+          core.visible = false;
+          ring.visible = false;
+          glbPillar.scale.set(pl.radius / 1.0, 1.08, pl.radius / 1.0);
+          pg!.add(glbPillar);
+        });
         group.add(pg);
         pillarMeshes.set(pl.id, pg);
       }
@@ -1211,6 +1239,11 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
         ring.rotation.x = -Math.PI / 2;
         ring.position.y = 0.06;
         mg.add(body, light, ring);
+        loadGlbPart("arena/arena_mine", undefined, (glbMine) => {
+          body.visible = false;
+          glbMine.scale.setScalar(1.0);
+          mg!.add(glbMine);
+        });
         group.add(mg);
         mineMeshes.set(m.id, mg);
       }
