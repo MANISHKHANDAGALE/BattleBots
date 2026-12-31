@@ -707,6 +707,20 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
     group.add(tierWall);
   }
 
+  // Crisp emissive rail lip capping each grandstand tier edge for stadium depth
+  const tierRailCol = (ARENA_THEMES[arenaId] ?? ARENA_THEMES.mumbai_dockyard).hazardColor;
+  const tierRailMat = new THREE.MeshBasicMaterial({ color: tierRailCol, transparent: true, opacity: 0.72 });
+  for (let tier = 0; tier < 3; tier++) {
+    const innerR = r + 5.8 + tier * 3.8;
+    const height = 2.6 + tier * 2.8;
+    const rail = new THREE.Mesh(
+      new THREE.TorusGeometry(innerR, 0.09, 6, 48).rotateX(Math.PI / 2),
+      tierRailMat
+    );
+    rail.position.y = -3.6 + height + tier * 1.4;
+    group.add(rail);
+  }
+
   // Scrolling LED Ribbon Scoreboard circling the stadium!
   const bannerTex = makeBannerTexture(arenaId);
   const bannerMat = new THREE.MeshBasicMaterial({ map: bannerTex, side: THREE.DoubleSide });
@@ -714,30 +728,67 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
   banner.position.y = 2.1;
   group.add(banner);
 
-  // === ANIMATED STADIUM CROWD (360 spectators, 1 draw call!) ===
-  const crowdCount = 360;
-  const crowdGeo = new THREE.BoxGeometry(0.45, 0.72, 0.45);
-  const crowdMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const crowd = new THREE.InstancedMesh(crowdGeo, crowdMat, crowdCount);
+  // === SCULPTED ANIMATED STADIUM CROWD (384 fans — Capsule Torso + Sphere Head + Cheer Glow Sticks, 3 draw calls!) ===
+  const crowdCount = 384;
+  const torsoGeo = new THREE.CapsuleGeometry(0.22, 0.36, 4, 8);
+  const torsoMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, metalness: 0.08 });
+  const crowd = new THREE.InstancedMesh(torsoGeo, torsoMat, crowdCount);
+
+  const headGeo = new THREE.SphereGeometry(0.175, 8, 8);
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65, metalness: 0.04 });
+  const crowdHeads = new THREE.InstancedMesh(headGeo, headMat, crowdCount);
+
+  const stickCount = Math.floor(crowdCount / 3);
+  const stickGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.48, 5);
+  const stickMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+  const crowdSticks = new THREE.InstancedMesh(stickGeo, stickMat, stickCount);
+
   const dummy = new THREE.Object3D();
-  const palette = [0xffb830, 0xff5a36, 0x00d1ff, 0x1ed7a0, 0xffffff, 0xffdd57];
-  const crowdMeta: Array<{ a: number; rad: number; baseY: number; phase: number }> = [];
+  const jerseyPalette = [0xffb830, 0xe85d35, 0x00c8ff, 0x1ed7a0, 0xe5e7eb, 0x9b5de5, 0xff5e7e, 0xfbbf24];
+  const skinPalette = [0xf2c9a0, 0xd9a06f, 0xb87a4b, 0x8d5524, 0xf6d5b8, 0xc68642];
+  const stickPalette = [0x00e5ff, 0xffb830, 0xff4d6d, 0x4ade80, 0xc77dff];
+  const crowdMeta: Array<{ a: number; rad: number; baseY: number; phase: number; scale: number; hasStick: boolean; stickIdx: number }> = [];
 
   for (let i = 0; i < crowdCount; i++) {
     const tier = i % 3;
     const a = (i / crowdCount) * Math.PI * 2 + (tier * 0.13);
     const rad = r + 7.2 + tier * 3.6 + (Math.random() - 0.5) * 1.1;
     const baseY = 0.8 + tier * 2.55;
-    crowdMeta.push({ a, rad, baseY, phase: Math.random() * Math.PI * 2 });
-    dummy.position.set(Math.cos(a) * rad, baseY, Math.sin(a) * rad);
-    dummy.rotation.y = -a;
+    const scale = 0.88 + (i % 5) * 0.06;
+    const hasStick = i % 3 === 0;
+    const stickIdx = hasStick ? Math.floor(i / 3) : -1;
+    crowdMeta.push({ a, rad, baseY, phase: Math.random() * Math.PI * 2, scale, hasStick, stickIdx });
+
+    const px = Math.cos(a) * rad;
+    const pz = Math.sin(a) * rad;
+    dummy.position.set(px, baseY, pz);
+    dummy.rotation.set(0, -a, 0);
+    dummy.scale.setScalar(scale);
     dummy.updateMatrix();
     crowd.setMatrixAt(i, dummy.matrix);
-    crowd.setColorAt(i, new THREE.Color(palette[i % palette.length]));
+    crowd.setColorAt(i, new THREE.Color(jerseyPalette[i % jerseyPalette.length]));
+
+    dummy.position.set(px, baseY + 0.52 * scale, pz);
+    dummy.updateMatrix();
+    crowdHeads.setMatrixAt(i, dummy.matrix);
+    crowdHeads.setColorAt(i, new THREE.Color(skinPalette[i % skinPalette.length]));
+
+    if (hasStick) {
+      dummy.position.set(px + Math.sin(a) * 0.28, baseY + 0.68 * scale, pz - Math.cos(a) * 0.28);
+      dummy.rotation.set(0.25, -a, 0.35);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      crowdSticks.setMatrixAt(stickIdx, dummy.matrix);
+      crowdSticks.setColorAt(stickIdx, new THREE.Color(stickPalette[stickIdx % stickPalette.length]));
+    }
   }
   crowd.instanceMatrix.needsUpdate = true;
   if (crowd.instanceColor) crowd.instanceColor.needsUpdate = true;
-  group.add(crowd);
+  crowdHeads.instanceMatrix.needsUpdate = true;
+  if (crowdHeads.instanceColor) crowdHeads.instanceColor.needsUpdate = true;
+  crowdSticks.instanceMatrix.needsUpdate = true;
+  if (crowdSticks.instanceColor) crowdSticks.instanceColor.needsUpdate = true;
+  group.add(crowd, crowdHeads, crowdSticks);
 
   // === 4 COLOSSAL STADIUM FLOODLIGHT MASTS + VOLUMETRIC LIGHT CONES ===
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x222a38, roughness: 0.55, metalness: 0.55 });
@@ -1353,6 +1404,37 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
   const crateGeo = new THREE.BoxGeometry(1.15, 0.95, 1.15);
   let lastCrowdTime = -1;
 
+  // Shared animated scrolling-chevron CanvasTexture for sleek industrial boost strips!
+  const boostCanvas = document.createElement("canvas");
+  boostCanvas.width = 256;
+  boostCanvas.height = 128;
+  const bctx = boostCanvas.getContext("2d")!;
+  bctx.fillStyle = "#0e1726";
+  bctx.fillRect(0, 0, 256, 128);
+  bctx.fillStyle = "#162235";
+  bctx.fillRect(0, 14, 256, 100);
+  for (let i = 0; i < 3; i++) {
+    const ox = i * 86 + 18;
+    const grad = bctx.createLinearGradient(ox, 0, ox + 58, 0);
+    grad.addColorStop(0, "rgba(0, 229, 255, 0.25)");
+    grad.addColorStop(0.65, "rgba(0, 229, 255, 0.95)");
+    grad.addColorStop(1, "rgba(255, 209, 102, 1)");
+    bctx.fillStyle = grad;
+    bctx.beginPath();
+    bctx.moveTo(ox, 20);
+    bctx.lineTo(ox + 26, 20);
+    bctx.lineTo(ox + 60, 64);
+    bctx.lineTo(ox + 26, 108);
+    bctx.lineTo(ox, 108);
+    bctx.lineTo(ox + 34, 64);
+    bctx.closePath();
+    bctx.fill();
+  }
+  const boostTex = new THREE.CanvasTexture(boostCanvas);
+  boostTex.wrapS = THREE.RepeatWrapping;
+  boostTex.wrapT = THREE.ClampToEdgeWrapping;
+  boostTex.colorSpace = THREE.SRGBColorSpace;
+
   const sync = (
     pads: PowerPadState[],
     crane: CraneHazardState,
@@ -1362,24 +1444,44 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
     mines: MineState[] = [],
     boostStrips: BoostStripState[] = []
   ) => {
-    // Scroll LED scoreboard banner + gently drift dust/snow/ember motes!
+    // Scroll LED scoreboard banner + boost strip chevrons + gently drift dust/snow/ember motes!
     bannerTex.offset.x = (time * 0.045) % 1;
+    boostTex.offset.x = -(time * 1.45) % 1;
     craneArm.rotation.y = Math.sin(time * 0.25) * 0.22;
     dustPoints.rotation.y = time * 0.03;
     dustPoints.position.y = Math.sin(time * 0.6) * 0.45;
 
-    // Animated bouncing stadium crowd throttled to ~15 Hz (4x cheaper GPU uploads!)
+    // Animated bouncing sculpted spectators + waving cheer sticks throttled to ~15 Hz!
     if (time - lastCrowdTime >= 0.066) {
       lastCrowdTime = time;
       for (let i = 0; i < crowdCount; i += 2) {
         const m = crowdMeta[i];
-        const bounce = Math.abs(Math.sin(time * 4.5 + m.phase)) * 0.32;
-        dummy.position.set(Math.cos(m.a) * m.rad, m.baseY + bounce, Math.sin(m.a) * m.rad);
-        dummy.rotation.y = -m.a;
+        const bounce = Math.abs(Math.sin(time * 4.5 + m.phase)) * 0.28;
+        const px = Math.cos(m.a) * m.rad;
+        const pz = Math.sin(m.a) * m.rad;
+        dummy.position.set(px, m.baseY + bounce, pz);
+        dummy.rotation.set(0, -m.a, Math.sin(time * 3.8 + m.phase) * 0.06);
+        dummy.scale.setScalar(m.scale);
         dummy.updateMatrix();
         crowd.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(px, m.baseY + bounce + 0.52 * m.scale, pz);
+        dummy.rotation.set(0, -m.a, 0);
+        dummy.updateMatrix();
+        crowdHeads.setMatrixAt(i, dummy.matrix);
+
+        if (m.hasStick) {
+          const wave = Math.sin(time * 7.2 + m.phase) * 0.55;
+          dummy.position.set(px + Math.sin(m.a) * 0.28, m.baseY + bounce + 0.72 * m.scale, pz - Math.cos(m.a) * 0.28);
+          dummy.rotation.set(wave * 0.35, -m.a, wave);
+          dummy.scale.setScalar(1);
+          dummy.updateMatrix();
+          crowdSticks.setMatrixAt(m.stickIdx, dummy.matrix);
+        }
       }
       crowd.instanceMatrix.needsUpdate = true;
+      crowdHeads.instanceMatrix.needsUpdate = true;
+      crowdSticks.instanceMatrix.needsUpdate = true;
     }
 
     for (const pl of pillars) {
@@ -1443,28 +1545,39 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard"): ArenaRig {
       cg.rotation.y = time * (cr.reward === "mystery" ? 1.6 : 0.9);
     }
 
-    // Stadium directional boost strips
+    // Stadium directional boost strips — recessed animated scrolling-chevron tracks!
     for (const st of boostStrips) {
       let sg = stripMeshes.get(st.id);
       if (!sg) {
         sg = new THREE.Group();
         const pad = new THREE.Mesh(
-          new THREE.BoxGeometry(3.2, 0.06, 1.85),
-          new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.38 })
+          new THREE.PlaneGeometry(3.5, 1.78),
+          new THREE.MeshBasicMaterial({
+            map: boostTex,
+            transparent: true,
+            opacity: 0.94,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+          })
         );
-        const arrow = new THREE.Mesh(
-          new THREE.ConeGeometry(0.65, 1.35, 3).rotateZ(-Math.PI / 2),
-          new THREE.MeshBasicMaterial({ color: 0xffd166 })
+        pad.rotation.x = -Math.PI / 2;
+        pad.position.y = 0.035;
+        const railMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.72, roughness: 0.28 });
+        const railL = new THREE.Mesh(new THREE.BoxGeometry(3.62, 0.07, 0.12), railMat);
+        railL.position.set(0, 0.035, -0.94);
+        const railR = railL.clone();
+        railR.position.z = 0.94;
+        const endCap = new THREE.Mesh(
+          new THREE.BoxGeometry(0.14, 0.08, 2.0),
+          new THREE.MeshBasicMaterial({ color: 0x00e5ff })
         );
-        arrow.position.set(0.35, 0.08, 0);
-        sg.add(pad, arrow);
-        sg.position.set(st.x, 0.04, st.z);
+        endCap.position.set(1.78, 0.04, 0);
+        sg.add(pad, railL, railR, endCap);
+        sg.position.set(st.x, 0.01, st.z);
         sg.rotation.y = -st.angle;
         group.add(sg);
         stripMeshes.set(st.id, sg);
       }
-      const pulse = 0.72 + Math.sin(time * 8 + st.x) * 0.28;
-      (sg.children[0] as THREE.Mesh).scale.set(1, 1, 0.92 + pulse * 0.1);
     }
 
     // Armed floor mines
