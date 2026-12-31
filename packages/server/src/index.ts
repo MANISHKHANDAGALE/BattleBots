@@ -3,7 +3,7 @@ import express from "express";
 import cors from "cors";
 import { Server } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
-import { getDailyChallenge, getTodayDateKey } from "@jugaad-wars/shared";
+import { getDailyChallenge, getTodayDateKey } from "../../shared/src/index.js";
 import { JugaadArenaRoom } from "./arenaRoom.js";
 import { getLeaderboardForDate, submitDailyScore } from "./leaderboard.js";
 

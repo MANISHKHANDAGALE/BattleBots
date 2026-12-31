@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { LeaderboardEntry } from "@jugaad-wars/shared";
+import type { LeaderboardEntry } from "../../shared/src/index.js";
 
 const DATA_FILE = path.resolve(process.cwd(), "daily_leaderboard.json");
 

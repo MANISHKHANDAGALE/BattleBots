@@ -10,7 +10,7 @@ import {
   type BotLoadout,
   type FeedbackEvent,
   type SimulationState,
-} from "@jugaad-wars/shared";
+} from "../../shared/src/index.js";
 
 interface JoinOptions {
   name?: string;
