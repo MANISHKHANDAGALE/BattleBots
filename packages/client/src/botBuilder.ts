@@ -1281,6 +1281,7 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
       : 0.94;
 
   // === SIDE ADD-ON SLOT (flush-mounted using parametric sideSocketZ!) ===
+  const sideStartIdx = bodyGroup.children.length;
   if (loadout.side === "side_skirts") {
     const skirtShape = new THREE.Shape();
     skirtShape.moveTo(-0.88, 0);
@@ -1417,6 +1418,7 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     bodyGroup.add(rShield);
   }
 
+  const backEndIdx = bodyGroup.children.length;
   if (loadout.upper === "byow_custom") {
     const spec = loadout.customWeapon ?? getPresetWeapon("trishul");
     const customMesh = buildExtrudedByowMesh(spec);
@@ -1717,9 +1719,10 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
   };
   const modChassisName = CHASSIS_MAP[loadout.body];
   if (modChassisName) {
-    // Snapshot the index of frontGroup so we hide ONLY the old procedural chassis + old wheels
-    // while keeping frontGroup, upperGroup, SIDE, BACK, visor/effects LIVE!
+    // Snapshot old procedural hull/wheels AND old boxy SIDE/BACK meshes so ZERO legacy parts
+    // ever poke through or overlap our clean Bloodshot OpenPBR GLBs!
     const frontIdx = bodyGroup.children.indexOf(frontGroup);
+    const oldSideBack = bodyGroup.children.slice(sideStartIdx, backEndIdx);
     loadGlbPart(`chassis/${modChassisName}`, { __accent: livery.primary }, (glbChassis) => {
       // Do NOT set rig.hasGlb = true here! glbChassis lives INSIDE bodyGroup,
       // and syncBotRig() hides bodyGroup when rig.hasGlb is true (caused invisible bots in battle!).
@@ -1734,10 +1737,14 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
       frontGroup.position.set(-0.22, 0.02, 0);
       upperGroup.position.set(-0.04, 0.50, 0);
     });
-    // Upgrade SIDE & BACK boxy attachments with Bloodshot OpenPBR GLBs!
+    // Upgrade SIDE & BACK boxy attachments with Bloodshot OpenPBR GLBs (hiding old boxy fallbacks!)
+    const hideOldSideBack = () => {
+      for (const m of oldSideBack) m.visible = false;
+    };
     const BLOODSHOT_SIDES = new Set(["side_skirts", "spike_rails", "blade_wings", "taser_coils"]);
     if (loadout.side && BLOODSHOT_SIDES.has(loadout.side)) {
       loadGlbPart(`attachments/${loadout.side}`, { __accent: livery.trim }, (glbSide) => {
+        hideOldSideBack();
         glbSide.scale.setScalar(1.04);
         bodyGroup.add(glbSide);
       });
@@ -1745,6 +1752,7 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     const BLOODSHOT_EXTRA_SIDES = new Set(["grappler_hook", "flame_jets"]);
     if (loadout.side && BLOODSHOT_EXTRA_SIDES.has(loadout.side)) {
       loadGlbPart(`weapons/${loadout.side}`, { __accent: livery.trim }, (glbSide) => {
+        hideOldSideBack();
         glbSide.scale.setScalar(1.04);
         bodyGroup.add(glbSide);
       });
@@ -1752,6 +1760,7 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     const BLOODSHOT_BACKS = new Set(["nitro_thrusters", "tail_spike", "reactive_shield"]);
     if (loadout.back && BLOODSHOT_BACKS.has(loadout.back)) {
       loadGlbPart(`attachments/${loadout.back}`, { __accent: livery.trim }, (glbBack) => {
+        hideOldSideBack();
         glbBack.scale.setScalar(1.06);
         bodyGroup.add(glbBack);
       });

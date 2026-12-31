@@ -732,7 +732,12 @@ function renderGarageOptions(): void {
   }
 
   frontOptionsEl.innerHTML = "";
+  const CLEAN_BLOODSHOT_FRONTS = new Set<string>([
+    "phatak_wedge", "chakki_drum", "kawach_shield", "tala_flipper",
+    "daant_crusher", "tesla_ram", "spike_forks", "twin_blasters", "flame_plow",
+  ]);
   for (const part of FRONT_LIST) {
+    if (!CLEAN_BLOODSHOT_FRONTS.has(part.id)) continue;
     const btn = document.createElement("button");
     btn.className = `opt-btn${save.loadout.front === part.id ? " active" : ""}`;
     btn.innerHTML = `<strong>${part.name}</strong><span>${part.tagline}</span>`;
@@ -748,7 +753,11 @@ function renderGarageOptions(): void {
   }
 
   upperOptionsEl.innerHTML = "";
+  const CLEAN_BLOODSHOT_UPPERS = new Set<string>([
+    "aari_saw", "hathoda_hammer", "chakri_bar", "vajra_mortar", "railgun_lance", "byow_custom",
+  ]);
   for (const part of UPPER_LIST) {
+    if (!CLEAN_BLOODSHOT_UPPERS.has(part.id)) continue;
     const btn = document.createElement("button");
     btn.className = `opt-btn${save.loadout.upper === part.id ? " active" : ""}`;
     btn.innerHTML = `<strong>${part.name}</strong><span>${part.tagline}</span>`;
@@ -764,7 +773,11 @@ function renderGarageOptions(): void {
   }
 
   sideOptionsEl.innerHTML = "";
+  const CLEAN_BLOODSHOT_SIDES = new Set<string>([
+    "none", "side_skirts", "spike_rails", "blade_wings", "taser_coils", "grappler_hook", "flame_jets",
+  ]);
   for (const part of SIDE_PARTS) {
+    if (!CLEAN_BLOODSHOT_SIDES.has(part.id)) continue;
     const btn = document.createElement("button");
     btn.className = `opt-btn${(save.loadout.side ?? "none") === part.id ? " active" : ""}`;
     btn.innerHTML = `<strong>${part.name}</strong><span>${part.tagline}</span>`;
