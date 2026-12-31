@@ -1113,6 +1113,11 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
       coil.position.set(1.26, 0.36, zOff);
       frontGroup.add(coil);
     }
+    loadGlbPart("attachments/tesla_ram", { __accent: livery.trim }, (glb) => {
+      frontGroup.clear();
+      glb.scale.setScalar(1.06);
+      frontGroup.add(glb);
+    });
   } else if (loadout.front === "twin_blasters") {
     const mount = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.24, 1.48), darkMetal);
     mount.position.set(0.95, 0.42, 0);
@@ -1729,6 +1734,21 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
       frontGroup.position.set(-0.22, 0.02, 0);
       upperGroup.position.set(-0.04, 0.50, 0);
     });
+    // Upgrade SIDE & BACK boxy attachments with Bloodshot OpenPBR GLBs!
+    const BLOODSHOT_SIDES = new Set(["side_skirts", "spike_rails", "blade_wings", "taser_coils"]);
+    if (loadout.side && BLOODSHOT_SIDES.has(loadout.side)) {
+      loadGlbPart(`attachments/${loadout.side}`, { __accent: livery.trim }, (glbSide) => {
+        glbSide.scale.setScalar(1.04);
+        bodyGroup.add(glbSide);
+      });
+    }
+    const BLOODSHOT_BACKS = new Set(["nitro_thrusters", "tail_spike", "reactive_shield"]);
+    if (loadout.back && BLOODSHOT_BACKS.has(loadout.back)) {
+      loadGlbPart(`attachments/${loadout.back}`, { __accent: livery.trim }, (glbBack) => {
+        glbBack.scale.setScalar(1.06);
+        bodyGroup.add(glbBack);
+      });
+    }
     return rig;
   }
   return rig;
