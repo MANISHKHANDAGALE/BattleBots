@@ -218,3 +218,21 @@ export const DEFAULT_REMOTE_CONFIG: RemoteConfig = {
   fixedDt: 1 / 60,
 };
 
+export const SUDDEN_DEATH_SEC = 30;
+
+/**
+ * Deterministic shrinking EMP ring radius during the final 30 seconds of a knockout match.
+ * Returns null outside Sudden Death (or in training mode) — zero extra snapshot bytes needed!
+ */
+export function getSuddenDeathRingRadius(
+  timeRemaining: number,
+  arenaSize: "compact" | "standard" | "colossal" = "standard",
+  baseRadius = DEFAULT_REMOTE_CONFIG.arenaRadius
+): number | null {
+  if (timeRemaining >= SUDDEN_DEATH_SEC) return null;
+  const maxR = baseRadius * (ARENA_SIZE_MULT[arenaSize] ?? 1.12);
+  const minR = Math.max(5.5, maxR * 0.24);
+  const p = Math.max(0, Math.min(1, 1 - timeRemaining / SUDDEN_DEATH_SEC));
+  return maxR - (maxR - minR) * p;
+}
+

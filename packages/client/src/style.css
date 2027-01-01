@@ -619,6 +619,15 @@ body::after {
   border-left: 1px solid var(--border);
   border-right: 1px solid var(--border);
 }
+.match-timer.sudden-death {
+  color: #ff3b5c;
+  text-shadow: 0 0 12px rgba(255, 59, 92, 0.72);
+  animation: sdPulse 0.65s ease-in-out infinite alternate;
+}
+@keyframes sdPulse {
+  from { opacity: 0.78; }
+  to { opacity: 1; }
+}
 
 .alive-count {
   padding: 4px 12px;
@@ -1974,6 +1983,31 @@ button:focus-visible, input:focus-visible {
   grid-template-columns: repeat(3, 1fr);
   gap: 5px;
   margin-top: 7px;
+}
+.ai-diff-seg {
+  margin-top: 5px;
+}
+.diff-btn {
+  background: rgba(12, 16, 23, 0.64);
+  border: 1px solid var(--hw-line);
+  border-radius: 2px;
+  color: rgba(226, 232, 240, 0.72);
+  font-family: "Chakra Petch", sans-serif;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  padding: 5px 4px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.diff-btn:hover {
+  border-color: var(--hw-line-strong);
+  color: var(--hw-bone);
+}
+.diff-btn.active {
+  background: rgba(255, 59, 92, 0.16);
+  border-color: #ff3b5c;
+  color: #ff6b81;
 }
 .size-btn {
   background: rgba(12, 16, 23, 0.72);

@@ -2,10 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ARENA_LIST,
+  SUDDEN_DEATH_SEC,
   getArenaShape,
+  getSuddenDeathRingRadius,
   sampleArenaSDF,
   createMatchState,
   stepSimulation,
+  computeAiInput,
   encodeSnapshot,
   applyQuantizedSnapshot,
   cloneSimForPrediction,
@@ -145,4 +148,49 @@ test("sanitizeBotInput clamps out-of-range axes and non-finite numbers", () => {
   assert.equal(clean.heavyCharge, 1);
   assert.equal(clean.attack, true);
   assert.equal(clean.dash, false);
+});
+
+test("Sudden Death EMP ring shrinks monotonically and damages only outside bots", () => {
+  assert.equal(getSuddenDeathRingRadius(SUDDEN_DEATH_SEC + 1, "standard"), null);
+  const r25 = getSuddenDeathRingRadius(25, "colossal");
+  const r5 = getSuddenDeathRingRadius(5, "colossal");
+  assert.ok(r25 !== null && r5 !== null && r5 < r25, "EMP ring must shrink over final 30s");
+
+  const loadout = { body: "lohar", front: "phatak_wedge", upper: "aari_saw", garage: "agni" };
+  const state = createMatchState(loadout, "P1", "mumbai_dockyard", "standard", 42, "pro");
+  state.timeRemaining = 5;
+  const inside = state.bots[0];
+  const outside = state.bots[1];
+  inside.deployTimer = 0; outside.deployTimer = 0;
+  inside.x = 0; inside.z = 0;
+  outside.x = 22; outside.z = 0; // well outside shrunk ring (~9.5m)
+  const inHp = inside.hp;
+  const outHp = outside.hp;
+  stepSimulation(state, 1 / 30, EMPTY_INPUT, []);
+  assert.equal(inside.hp, inHp, "bot inside EMP ring must take zero ring damage");
+  assert.ok(outside.hp < outHp, "bot outside EMP ring must take EMP tick damage");
+});
+
+test("Hysteresis FSM AI switches to EVADE_HAZARD under crane drop and respects ROOKIE/APEX speed", () => {
+  const loadout = { body: "lohar", front: "phatak_wedge", upper: "aari_saw", garage: "agni" };
+  const state = createMatchState(loadout, "P1", "jaipur_stepwell", "standard", 101, "apex");
+  const ai = state.bots[1];
+  ai.x = 0; ai.z = 0;
+  state.crane.active = true;
+  state.crane.x = 0.5; state.crane.z = 0;
+  state.crane.timer = 0.9;
+  const evade = computeAiInput(ai, state, { arenaRadius: 23, pitRadius: 23, bowlGravity: 1, friction: 3.1, matchDuration: 150, burstHpThreshold: 0.18, burstHitDamage: 20, clutchHpThreshold: 0.25, padSpawnInterval: 7.5, craneCooldown: 10, fixedDt: 1 / 60 });
+  assert.equal(ai.aiState, "EVADE_HAZARD", "crane danger must override FSM immediately");
+  assert.ok(evade.moveX < 0, "AI must steer away from crane drop center");
+
+  // Clear hazard and check difficulty scaling
+  state.crane.active = false;
+  state.aiDifficulty = "rookie";
+  const rookieIn = computeAiInput(ai, state, { arenaRadius: 23, pitRadius: 23, bowlGravity: 1, friction: 3.1, matchDuration: 150, burstHpThreshold: 0.18, burstHitDamage: 20, clutchHpThreshold: 0.25, padSpawnInterval: 7.5, craneCooldown: 10, fixedDt: 1 / 60 });
+  state.aiDifficulty = "apex";
+  ai.aiStateTimer = 0;
+  const apexIn = computeAiInput(ai, state, { arenaRadius: 23, pitRadius: 23, bowlGravity: 1, friction: 3.1, matchDuration: 150, burstHpThreshold: 0.18, burstHitDamage: 20, clutchHpThreshold: 0.25, padSpawnInterval: 7.5, craneCooldown: 10, fixedDt: 1 / 60 });
+  const rookieMag = Math.hypot(rookieIn.moveX, rookieIn.moveZ);
+  const apexMag = Math.hypot(apexIn.moveX, apexIn.moveZ);
+  assert.ok(apexMag > rookieMag, `APEX steering (${apexMag.toFixed(2)}) should exceed ROOKIE (${rookieMag.toFixed(2)})`);
 });

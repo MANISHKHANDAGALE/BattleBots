@@ -69,6 +69,8 @@ export type KoReason = "drain" | "ring_out" | "burst";
 export type PowerPadType = "overcharge" | "repair" | "magnet";
 export type MysteryItemType = "rocket" | "mine" | "shield" | "spike";
 export type Language = "en" | "hi";
+export type AiDifficulty = "rookie" | "pro" | "apex";
+export type AiTacticState = "ENGAGE" | "FLANK" | "KITE" | "FETCH_CRATE" | "RETREAT_HEAL" | "EVADE_HAZARD";
 
 export type SideId =
   | "none"
@@ -160,6 +162,9 @@ export interface BotState {
   spinVel?: number;
   dashMineCd?: number;
   cryoSlowTimer?: number;
+  aiState?: AiTacticState;
+  aiStateTimer?: number;
+  empRingTickCd?: number;
   radius: number;
   hp: number;
   maxHp: number;
@@ -320,6 +325,7 @@ export interface SimulationState {
   mode?: "knockout" | "training";
   arenaId?: ArenaId;
   arenaSize?: ArenaSize;
+  aiDifficulty?: AiDifficulty;
   time: number;
   timeRemaining: number;
   bots: BotState[];

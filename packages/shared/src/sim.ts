@@ -1,6 +1,16 @@
 import { AI_PRESETS, BOT_ROSTER_MAP, UPPER_PARTS, computeStats } from "./catalog.js";
-import { ARENA_LIST, ARENA_SIZE_MULT, DEFAULT_REMOTE_CONFIG, getArenaShape, sampleArenaSDF } from "./config.js";
+import {
+  ARENA_LIST,
+  ARENA_SIZE_MULT,
+  DEFAULT_REMOTE_CONFIG,
+  SUDDEN_DEATH_SEC,
+  getArenaShape,
+  getSuddenDeathRingRadius,
+  sampleArenaSDF,
+} from "./config.js";
 import type {
+  AiDifficulty,
+  AiTacticState,
   ArenaId,
   ArenaSize,
   BotInput,
@@ -306,7 +316,8 @@ export function createMatchState(
   playerName = "YOU",
   arenaId: ArenaId = "mumbai_dockyard",
   arenaSize: ArenaSize = "standard",
-  seed = 0x51a7c3
+  seed = 0x51a7c3,
+  aiDifficulty: AiDifficulty = "pro"
 ): SimulationState {
   const sc = ARENA_SIZE_MULT[arenaSize] ?? 1.12;
   const bots: BotState[] = [];
@@ -327,6 +338,7 @@ export function createMatchState(
     phase: "battle", // Instant action! No 3-second click mini-game blocking entry.
     arenaId,
     arenaSize,
+    aiDifficulty,
     time: 0,
     timeRemaining: DEFAULT_REMOTE_CONFIG.matchDuration,
     bots: bots.map((b) => ({ ...b, y: 0, deployTimer: 0.48 })),
@@ -387,6 +399,47 @@ export function attemptLaunch(state: SimulationState, events: FeedbackEvent[]): 
   }
 }
 
+const AI_PROFILES: Record<
+  AiDifficulty,
+  {
+    aimJitter: number;
+    leadScale: number;
+    atkProb: number;
+    dashProb: number;
+    abilityProb: number;
+    speedFactor: number;
+    patchHp: number;
+  }
+> = {
+  rookie: {
+    aimJitter: 0.36,
+    leadScale: 0.35,
+    atkProb: 0.52,
+    dashProb: 0.35,
+    abilityProb: 0.35,
+    speedFactor: 0.86,
+    patchHp: 0.28,
+  },
+  pro: {
+    aimJitter: 0.16,
+    leadScale: 0.88,
+    atkProb: 1.0,
+    dashProb: 1.0,
+    abilityProb: 1.0,
+    speedFactor: 1.0,
+    patchHp: 0.36,
+  },
+  apex: {
+    aimJitter: 0.05,
+    leadScale: 1.12,
+    atkProb: 1.42,
+    dashProb: 1.5,
+    abilityProb: 1.55,
+    speedFactor: 1.08,
+    patchHp: 0.44,
+  },
+};
+
 export function computeAiInput(bot: BotState, state: SimulationState, cfg: RemoteConfig): BotInput {
   const input: BotInput = {
     moveX: 0,
@@ -396,9 +449,15 @@ export function computeAiInput(bot: BotState, state: SimulationState, cfg: Remot
     dash: false,
     emp: false,
     patch: false,
+    sideAction: false,
+    useItem: false,
     overdrive: false,
   };
   if (!bot.alive || bot.stunTimer > 0) return input;
+
+  const prof = AI_PROFILES[state.aiDifficulty ?? "pro"];
+  const empRingR =
+    state.mode !== "training" ? getSuddenDeathRingRadius(state.timeRemaining, state.arenaSize, cfg.arenaRadius) : null;
 
   // Find nearest alive target
   let target: BotState | null = null;
@@ -412,8 +471,82 @@ export function computeAiInput(bot: BotState, state: SimulationState, cfg: Remot
     }
   }
 
-  // 2D Potential-Flow Obstacle Avoidance: treat bumper pillars as smooth repulsive sources
-  // with tangential streamline deflection so AI bots flow gracefully around obstacles!
+  // Classify loadout range role for FSM + tactical positioning
+  const isLong =
+    bot.loadout.upper === "railgun_lance" ||
+    bot.loadout.upper === "vajra_mortar" ||
+    bot.loadout.front === "twin_blasters" ||
+    bot.loadout.front === "harpoon_spear";
+  const isMid =
+    bot.loadout.upper === "agni_rocket" ||
+    bot.loadout.upper === "plasma_repeater" ||
+    bot.loadout.upper === "acid_lobber" ||
+    bot.loadout.upper === "shrapnel_shotgun" ||
+    bot.loadout.front === "tesla_ram" ||
+    bot.loadout.front === "flame_plow" ||
+    bot.loadout.front === "shock_cannon";
+  const isFlipper =
+    bot.loadout.front === "tala_flipper" ||
+    bot.loadout.front === "phatak_wedge" ||
+    bot.loadout.front === "boulder_plow";
+  const isMagnet = bot.loadout.front === "chumbak_maw";
+  const desiredRange = isLong ? 11.4 : isMid ? 6.4 : 2.6;
+
+  // Emergency hazard checks (override hysteresis immediately so AI never dies foolishly!)
+  const distCenter = Math.hypot(bot.x, bot.z);
+  const inCraneDanger =
+    state.crane.active &&
+    state.crane.timer < 1.45 &&
+    Math.hypot(bot.x - state.crane.x, bot.z - state.crane.z) < state.crane.radius + 1.8;
+  const outsideEmpRing = empRingR !== null && distCenter > empRingR - 1.6;
+  let nearMine: { x: number; z: number; d: number } | null = null;
+  for (const m of state.mines) {
+    if (m.ownerId === bot.id) continue;
+    const md = Math.hypot(bot.x - m.x, bot.z - m.z);
+    if (md < m.radius + 3.4) {
+      nearMine = { x: m.x, z: m.z, d: md };
+      break;
+    }
+  }
+
+  // Hysteresis FSM (Artificial Intelligence for Games): commit >= 0.65s unless emergency hazard!
+  const repairPad = state.pads.find((p) => p.type === "repair" && p.cooldown <= 0) ?? null;
+  let bestCrateDist = 9.5;
+  let bestCrate: { x: number; z: number } | null = null;
+  if (!bot.heldItem) {
+    for (const cr of state.crates) {
+      if (!cr.alive) continue;
+      const cd = Math.hypot(cr.x - bot.x, cr.z - bot.z);
+      if (cd < bestCrateDist && (empRingR === null || Math.hypot(cr.x, cr.z) < empRingR - 1.0)) {
+        bestCrateDist = cd;
+        bestCrate = cr;
+      }
+    }
+  }
+
+  let nextState: AiTacticState = bot.aiState ?? "ENGAGE";
+  let stateTimer = Math.max(0, (bot.aiStateTimer ?? 0) - cfg.fixedDt);
+  if (inCraneDanger || outsideEmpRing || nearMine) {
+    nextState = "EVADE_HAZARD";
+    stateTimer = 0.45;
+  } else if (stateTimer <= 0) {
+    if (bot.hp < bot.maxHp * 0.52 && repairPad) {
+      nextState = "RETREAT_HEAL";
+    } else if (bot.hp >= bot.maxHp * 0.55 && bestCrate) {
+      nextState = "FETCH_CRATE";
+    } else if (target && (isLong || isMid) && bestDist < desiredRange * 0.78) {
+      nextState = "KITE";
+    } else if (target && !isLong && bestDist < 7.2) {
+      nextState = "FLANK";
+    } else {
+      nextState = "ENGAGE";
+    }
+    stateTimer = 0.65;
+  }
+  bot.aiState = nextState;
+  bot.aiStateTimer = stateTimer;
+
+  // 2D Potential-Flow Obstacle Avoidance around pillars
   for (const pillar of state.pillars) {
     const px = bot.x - pillar.x;
     const pz = bot.z - pillar.z;
@@ -423,13 +556,12 @@ export function computeAiInput(bot: BotState, state: SimulationState, cfg: Remot
       const strength = Math.pow(1 - pd / influence, 2) * 2.4;
       const nx = px / pd;
       const nz = pz / pd;
-      // Radial repulsion + smooth tangential swirl
       input.moveX += (nx - nz * 0.55) * strength;
       input.moveZ += (nz + nx * 0.55) * strength;
     }
   }
 
-  // Boids Separation Steering: prevent AI bots from clumping into a single unfair dogpile!
+  // Boids Separation Steering (prevent AI clumping)
   for (const other of state.bots) {
     if (!other.alive || other.id === bot.id || other.isPlayer) continue;
     const sx = bot.x - other.x;
@@ -442,126 +574,145 @@ export function computeAiInput(bot: BotState, state: SimulationState, cfg: Remot
     }
   }
 
-  // Danger avoidance: crane slam or exact SDF stadium wall (slides cleanly out of corners!)
-  const wallSdf = sampleArenaSDF(bot.x, bot.z, getArenaShape(state.arenaId, state.arenaSize));
+  // Exact SDF stadium wall avoidance
+  const arenaShape = getArenaShape(state.arenaId, state.arenaSize);
+  const wallSdf = sampleArenaSDF(bot.x, bot.z, arenaShape);
   if (wallSdf.dist > -3.8) {
     const push = Math.min(1.6, (wallSdf.dist + 3.8) * 0.55);
     input.moveX -= wallSdf.nx * push;
     input.moveZ -= wallSdf.nz * push;
   }
 
-  if (state.crane.active && state.crane.timer < 1.35) {
-    const cx = bot.x - state.crane.x;
-    const cz = bot.z - state.crane.z;
-    const cd = Math.hypot(cx, cz);
-    if (cd < state.crane.radius + 1.4) {
-      input.moveX += (cx / Math.max(0.01, cd)) * 1.8;
-      input.moveZ += (cz / Math.max(0.01, cd)) * 1.8;
-      if (bot.dashCd <= 0) input.dash = true;
+  // Execute FSM state steering
+  if (nextState === "EVADE_HAZARD") {
+    if (outsideEmpRing && distCenter > 0.05) {
+      input.moveX -= (bot.x / distCenter) * 2.1;
+      input.moveZ -= (bot.z / distCenter) * 2.1;
+    }
+    if (inCraneDanger) {
+      const cx = bot.x - state.crane.x;
+      const cz = bot.z - state.crane.z;
+      const cd = Math.hypot(cx, cz);
+      input.moveX += (cx / Math.max(0.01, cd)) * 1.9;
+      input.moveZ += (cz / Math.max(0.01, cd)) * 1.9;
+      if (bot.dashCd <= 0 && nextRand(state) < 0.75 * prof.dashProb) input.dash = true;
+    }
+    if (nearMine) {
+      const mx = bot.x - nearMine.x;
+      const mz = bot.z - nearMine.z;
+      const push = (1 - nearMine.d / 4.2) * 1.85;
+      input.moveX += (mx / Math.max(0.05, nearMine.d)) * push;
+      input.moveZ += (mz / Math.max(0.05, nearMine.d)) * push;
+    }
+  } else if (nextState === "RETREAT_HEAL" && repairPad) {
+    const rx = repairPad.x - bot.x;
+    const rz = repairPad.z - bot.z;
+    const rd = Math.hypot(rx, rz);
+    if (rd > 0.4) {
+      input.moveX += (rx / rd) * 1.3;
+      input.moveZ += (rz / rd) * 1.3;
+    }
+  } else if (nextState === "FETCH_CRATE" && bestCrate) {
+    const cd = Math.hypot(bestCrate.x - bot.x, bestCrate.z - bot.z);
+    if (cd > 0.45) {
+      input.moveX += ((bestCrate.x - bot.x) / cd) * 0.95;
+      input.moveZ += ((bestCrate.z - bot.z) / cd) * 0.95;
     }
   }
 
-  // Low HP patch (deterministic hesitation — less spammy!)
-  if (bot.hp < bot.maxHp * 0.34 && bot.patchCd <= 0 && nextRand(state) < 0.04) {
+  // Low HP patch (scaled by difficulty)
+  if (bot.hp < bot.maxHp * prof.patchHp && bot.patchCd <= 0 && nextRand(state) < 0.045 * prof.abilityProb) {
     input.patch = true;
   }
 
-  // Dodge armed enemy mines (Artificial Intelligence for Games — hazard avoidance)
-  for (const m of state.mines) {
-    if (m.ownerId === bot.id) continue;
-    const mx = bot.x - m.x;
-    const mz = bot.z - m.z;
-    const md = Math.hypot(mx, mz);
-    const dangerR = m.radius + 3.2;
-    if (md > 0.05 && md < dangerR) {
-      const push = (1 - md / dangerR) * 1.65;
-      input.moveX += (mx / md) * push;
-      input.moveZ += (mz / md) * push;
-    }
-  }
-
-  if (bot.hp < bot.maxHp * 0.55) {
-    const repair = state.pads.find((p) => p.type === "repair" && p.cooldown <= 0);
-    if (repair) {
-      const rx = repair.x - bot.x;
-      const rz = repair.z - bot.z;
-      const rd = Math.hypot(rx, rz);
-      if (rd > 0.4) {
-        input.moveX += rx / rd;
-        input.moveZ += rz / rd;
-      }
-    }
-  } else if (!bot.heldItem) {
-    // Opportunistically grab nearby alive Mystery / Charge crates
-    let bestCrateDist = 8.2;
-    let bestCrate: { x: number; z: number } | null = null;
-    for (const cr of state.crates) {
-      if (!cr.alive) continue;
-      const cd = Math.hypot(cr.x - bot.x, cr.z - bot.z);
-      if (cd < bestCrateDist) {
-        bestCrateDist = cd;
-        bestCrate = cr;
-      }
-    }
-    if (bestCrate && bestCrateDist > 0.5) {
-      input.moveX += ((bestCrate.x - bot.x) / bestCrateDist) * 0.58;
-      input.moveZ += ((bestCrate.z - bot.z) / bestCrateDist) * 0.58;
+  // Use held Mystery Item tactically
+  if (bot.heldItem && target && nextRand(state) < 0.035 * prof.abilityProb) {
+    if (
+      bot.heldItem === "shield" ||
+      (bot.heldItem === "spike" && bestDist < 5.5) ||
+      (bot.heldItem === "mine" && bestDist < 6.0) ||
+      (bot.heldItem === "rocket" && bestDist < 14.5)
+    ) {
+      input.useItem = true;
     }
   }
 
   if (target) {
-    // Range-aware Utility AI (GameDevBooks: Artificial Intelligence for Games)
-    const isLong =
-      bot.loadout.upper === "railgun_lance" ||
-      bot.loadout.upper === "vajra_mortar" ||
-      bot.loadout.front === "twin_blasters";
-    const isMid =
-      bot.loadout.upper === "agni_rocket" ||
-      bot.loadout.front === "tesla_ram" ||
-      bot.loadout.front === "flame_plow";
-
     const rawD = Math.hypot(target.x - bot.x, target.z - bot.z);
-    // Target lead prediction for long-range projectiles & beams
-    const leadT = isLong ? Math.min(0.42, rawD * 0.024) : isMid ? Math.min(0.22, rawD * 0.015) : 0;
+    const baseLead = isLong ? Math.min(0.42, rawD * 0.024) : isMid ? Math.min(0.22, rawD * 0.015) : 0;
+    const leadT = baseLead * prof.leadScale;
     const dx = target.x + target.vx * leadT - bot.x;
     const dz = target.z + target.vz * leadT - bot.z;
     const d = Math.hypot(dx, dz);
-    const jitter = Math.sin(state.time * 2.7 + bot.x * 0.5) * (isLong ? 0.14 : 0.22);
+    const jitter = Math.sin(state.time * 2.7 + bot.x * 0.5) * prof.aimJitter * (isLong ? 0.8 : 1.0);
     input.aimAngle = Math.atan2(dz, dx) + jitter;
 
-    const desiredRange = isLong ? 11.2 : isMid ? 6.2 : 2.6;
     const dirX = dx / Math.max(0.01, d);
     const dirZ = dz / Math.max(0.01, d);
 
-    if (d > desiredRange) {
-      input.moveX += dirX * 0.88;
-      input.moveZ += dirZ * 0.88;
-    } else if (d < desiredRange * 0.65 && (isLong || isMid)) {
-      // Kite backward to stay inside optimal weapon range
-      input.moveX -= dirX * 0.62;
-      input.moveZ -= dirZ * 0.62;
-    } else {
-      // Melee bots bias slightly toward opponent's unarmored flank/rear
-      const flankSign = bot.id.charCodeAt(bot.id.length - 1) % 2 === 0 ? 1 : -1;
-      input.moveX += (-dirZ * 0.58 * flankSign) + dirX * 0.22;
-      input.moveZ += (dirX * 0.58 * flankSign) + dirZ * 0.22;
+    if (nextState === "KITE") {
+      input.moveX -= dirX * 0.72;
+      input.moveZ -= dirZ * 0.72;
+      const strafeSign = bot.id.charCodeAt(bot.id.length - 1) % 2 === 0 ? 1 : -1;
+      input.moveX += -dirZ * 0.42 * strafeSign;
+      input.moveZ += dirX * 0.42 * strafeSign;
+    } else if (nextState === "FLANK") {
+      if (isFlipper) {
+        // Flipper role tactic: angle behind the target relative to nearest arena wall to score WALL SLAM!
+        const targetWall = sampleArenaSDF(target.x, target.z, arenaShape);
+        const stageX = target.x - targetWall.nx * 3.1;
+        const stageZ = target.z - targetWall.nz * 3.1;
+        const sx = stageX - bot.x;
+        const sz = stageZ - bot.z;
+        const sd = Math.hypot(sx, sz);
+        if (sd > 0.6) {
+          input.moveX += (sx / sd) * 0.92;
+          input.moveZ += (sz / sd) * 0.92;
+        }
+      } else {
+        const flankSign = bot.id.charCodeAt(bot.id.length - 1) % 2 === 0 ? 1 : -1;
+        input.moveX += -dirZ * 0.62 * flankSign + dirX * 0.28;
+        input.moveZ += dirX * 0.62 * flankSign + dirZ * 0.28;
+      }
+    } else if (nextState === "ENGAGE") {
+      input.moveX += dirX * 0.92;
+      input.moveZ += dirZ * 0.92;
     }
 
-    if (d < 3.4 && bot.attackCd <= 0 && nextRand(state) < 0.085) {
-      input.attack = true;
-    } else if (isMid && d < 10.5 && bot.attackCd <= 0 && nextRand(state) < 0.055) {
-      input.attack = true;
-    } else if (isLong && d < 17.5 && bot.attackCd <= 0 && nextRand(state) < 0.065) {
-      input.attack = true;
-    }
-
-    if (d > 4.5 && d < 8.0 && bot.dashCd <= 0 && nextRand(state) < 0.008) {
+    // Mine-layer role tactic: dash across pursuit chokepoints to drop a trap mine!
+    if (bot.loadout.back === "mine_layer" && d < 7.2 && bot.dashCd <= 0 && (bot.dashMineCd ?? 0) <= 0 && nextRand(state) < 0.045 * prof.abilityProb) {
+      input.moveX += -dirZ * 1.1;
+      input.moveZ += dirX * 1.1;
       input.dash = true;
     }
-    if (d < 3.6 && bot.empCd <= 0 && nextRand(state) < 0.006) {
+
+    // Chumbak Maw magnet role tactic: aggressively pull retreating / repair-camping targets!
+    const targetOnRepair = repairPad && Math.hypot(target.x - repairPad.x, target.z - repairPad.z) < 3.6;
+    if (isMagnet && ((d > 4.0 && d < 9.4) || targetOnRepair) && bot.attackCd <= 0 && nextRand(state) < 0.14 * prof.atkProb) {
+      input.attack = true;
+    } else if (d < 3.5 && bot.attackCd <= 0 && nextRand(state) < 0.09 * prof.atkProb) {
+      input.attack = true;
+    } else if (isMid && d < 10.8 && bot.attackCd <= 0 && nextRand(state) < 0.06 * prof.atkProb) {
+      input.attack = true;
+    } else if (isLong && d < 17.8 && bot.attackCd <= 0 && nextRand(state) < 0.07 * prof.atkProb) {
+      input.attack = true;
+    }
+
+    // Active side tactical weapons
+    if (bot.sideCd <= 0 && bot.loadout.side && bot.loadout.side !== "none" && bot.loadout.side !== "side_skirts" && bot.loadout.side !== "spike_rails" && bot.loadout.side !== "blade_wings") {
+      const sideRange = bot.loadout.side === "grappler_hook" ? 15.5 : 6.6;
+      if (d < sideRange && d > 1.8 && nextRand(state) < 0.018 * prof.abilityProb) {
+        input.sideAction = true;
+      }
+    }
+
+    if (d > 4.5 && d < 8.4 && bot.dashCd <= 0 && nextRand(state) < 0.01 * prof.dashProb) {
+      input.dash = true;
+    }
+    if (d < 3.8 && bot.empCd <= 0 && nextRand(state) < 0.008 * prof.abilityProb) {
       input.emp = true;
     }
-    if (bot.charge >= 100 && d < 4.5 && nextRand(state) < 0.03) {
+    if (bot.charge >= 100 && d < 4.8 && nextRand(state) < 0.035 * prof.abilityProb) {
       input.overdrive = true;
     }
   }
@@ -571,6 +722,8 @@ export function computeAiInput(bot: BotState, state: SimulationState, cfg: Remot
     input.moveX /= len;
     input.moveZ /= len;
   }
+  input.moveX *= prof.speedFactor;
+  input.moveZ *= prof.speedFactor;
   return input;
 }
 
@@ -912,7 +1065,9 @@ export function stepSimulation(
     if (p.life <= 0) state.pads.splice(i, 1);
   }
 
-  // Update Crane Drop Hazard
+  // Update Crane Drop Hazard (2x faster + shrinking EMP ring during < 30s Sudden Death!)
+  const suddenDeath = state.mode !== "training" && state.timeRemaining < SUDDEN_DEATH_SEC;
+  const empRingR = suddenDeath ? getSuddenDeathRingRadius(state.timeRemaining, state.arenaSize, cfg.arenaRadius) : null;
   const crane = state.crane;
   if (!crane.active) {
     crane.cooldown -= dt;
@@ -923,10 +1078,10 @@ export function stepSimulation(
       crane.x = pick ? pick.x * 0.7 : (nextRand(state) - 0.5) * 8;
       crane.z = pick ? pick.z * 0.7 : (nextRand(state) - 0.5) * 8;
       crane.timer = crane.maxTimer;
-      crane.cooldown = cfg.craneCooldown;
+      crane.cooldown = suddenDeath ? Math.max(2.2, cfg.craneCooldown * 0.45) : cfg.craneCooldown;
     }
   } else {
-    crane.timer -= dt;
+    crane.timer -= dt * (suddenDeath ? 1.15 : 1.0);
     if (crane.timer <= 0) {
       crane.active = false;
       events.push({ type: "soundEvent", cue: "crane_slam" });
@@ -977,6 +1132,16 @@ export function stepSimulation(
 
     // === PHASE E: SIGNATURE PER-ARENA HAZARD PHYSICS ===
     const distFromCenter = Math.hypot(bot.x, bot.z);
+    if (empRingR !== null) {
+      bot.empRingTickCd = Math.max(0, (bot.empRingTickCd ?? 0) - dt);
+      if (distFromCenter > empRingR && bot.empRingTickCd <= 0) {
+        bot.empRingTickCd = 0.5;
+        const inv = 1 / Math.max(0.05, distFromCenter);
+        applyDamage(bot, null, 4.5, -bot.x * inv * 4.5, -bot.z * inv * 4.5, false, events, cfg);
+        events.push({ type: "sparks", x: bot.x, y: bot.y + 0.85, z: bot.z, color: "#ff3b5c", count: 6, speed: 5.5 });
+        events.push({ type: "floatingText", x: bot.x, y: 2.1, z: bot.z, text: "EMP RING!", color: "#ff3b5c", scale: 0.9 });
+      }
+    }
     if (state.arenaId === "thar_scraplands") {
       // Sweeping desert sand-gust crosswind pushing lightly across open bowl
       const gust = Math.sin(state.time * 0.55);

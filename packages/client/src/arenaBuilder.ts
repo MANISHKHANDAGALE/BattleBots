@@ -535,7 +535,8 @@ export interface ArenaRig {
     pillars?: BumperPillar[],
     crates?: ScrapCrate[],
     mines?: MineState[],
-    boostStrips?: BoostStripState[]
+    boostStrips?: BoostStripState[],
+    empRingRadius?: number | null
   ) => void;
   addSkidMark: (x: number, z: number, angle: number) => void;
 }
@@ -1520,6 +1521,34 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: Aren
   boostTex.wrapT = THREE.ClampToEdgeWrapping;
   boostTex.colorSpace = THREE.SRGBColorSpace;
 
+  // Sudden Death shrinking EMP Ring wall + glowing floor boundary
+  const empWallMat = new THREE.MeshBasicMaterial({
+    color: 0xff2e63,
+    transparent: true,
+    opacity: 0.24,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const empWall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 5.2, 64, 1, true), empWallMat);
+  empWall.position.y = 2.6;
+  empWall.visible = false;
+  group.add(empWall);
+
+  const empFloorMat = new THREE.MeshBasicMaterial({
+    color: 0xff3b5c,
+    transparent: true,
+    opacity: 0.85,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const empFloorRing = new THREE.Mesh(new THREE.RingGeometry(0.955, 1.015, 64), empFloorMat);
+  empFloorRing.rotation.x = -Math.PI / 2;
+  empFloorRing.position.y = 0.085;
+  empFloorRing.visible = false;
+  group.add(empFloorRing);
+
   const sync = (
     pads: PowerPadState[],
     crane: CraneHazardState,
@@ -1527,8 +1556,20 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: Aren
     pillars: BumperPillar[] = [],
     crates: ScrapCrate[] = [],
     mines: MineState[] = [],
-    boostStrips: BoostStripState[] = []
+    boostStrips: BoostStripState[] = [],
+    empRingRadius: number | null = null
   ) => {
+    if (typeof empRingRadius === "number" && empRingRadius > 0) {
+      empWall.visible = true;
+      empFloorRing.visible = true;
+      empWall.scale.set(empRingRadius, 1, empRingRadius);
+      empFloorRing.scale.setScalar(empRingRadius);
+      empWallMat.opacity = 0.16 + Math.sin(time * 7.0) * 0.08;
+      empFloorMat.opacity = 0.65 + Math.sin(time * 9.0) * 0.25;
+    } else {
+      empWall.visible = false;
+      empFloorRing.visible = false;
+    }
     // Scroll LED scoreboard banner + boost strip chevrons + gently drift dust/snow/ember motes!
     bannerTex.offset.x = (time * 0.045) % 1;
     boostTex.offset.x = -(time * 1.45) % 1;

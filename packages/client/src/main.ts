@@ -22,12 +22,15 @@ import {
   computeCustomWeaponStats,
   computeStats,
   getArenaShape,
+  getSuddenDeathRingRadius,
+  SUDDEN_DEATH_SEC,
   sampleArenaSDF,
   createMatchState,
   createTrainingState,
   getDailyChallenge,
   getPresetWeapon,
   stepSimulation,
+  type AiDifficulty,
   type ArenaId,
   type ArenaSize,
   type BodyId,
@@ -368,6 +371,11 @@ let activeArenaSize: ArenaSize = (localStorage.getItem("bb_arena_size") as Arena
 if (activeArenaSize !== "compact" && activeArenaSize !== "standard" && activeArenaSize !== "colossal") {
   activeArenaSize = "standard";
 }
+let activeAiDifficulty: AiDifficulty = (localStorage.getItem("bb_ai_diff") as AiDifficulty) || "pro";
+if (activeAiDifficulty !== "rookie" && activeAiDifficulty !== "pro" && activeAiDifficulty !== "apex") {
+  activeAiDifficulty = "pro";
+}
+let suddenDeathAnnounced = false;
 let arena = buildArena(save.arena, activeArenaSize);
 applyArenaLightingMood(save.arena);
 scene.add(arena.group);
@@ -1163,7 +1171,9 @@ function startMatch(overrideLoadout?: BotLoadout, modeLabel?: string, isTraining
   activeModeLabel = modeLabel;
   sim = isTraining
     ? createTrainingState(overrideLoadout ?? save.loadout, save.arena, activeArenaSize)
-    : createMatchState(overrideLoadout ?? save.loadout, save.playerName, save.arena, activeArenaSize);
+    : createMatchState(overrideLoadout ?? save.loadout, save.playerName, save.arena, activeArenaSize, (Date.now() & 0x7fffffff), activeAiDifficulty);
+  suddenDeathAnnounced = false;
+  matchTimerEl.classList.remove("sudden-death");
   phase = "battle";
   lockedTargetId = null;
   const startPlayer = sim.bots.find((b) => b.isPlayer);
@@ -1365,10 +1375,20 @@ function readPlayerInput(playerX: number, playerZ: number, fallbackAngle: number
 function updateHud(state: SimulationState): void {
   if (state.mode === "training") {
     matchTimerEl.textContent = "TRAINING";
+    matchTimerEl.classList.remove("sudden-death");
     aliveCountEl.textContent = "PRACTICE";
   } else {
     const sec = Math.ceil(state.timeRemaining);
     matchTimerEl.textContent = `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
+    const isSd = state.timeRemaining < SUDDEN_DEATH_SEC;
+    matchTimerEl.classList.toggle("sudden-death", isSd);
+    if (isSd && !suddenDeathAnnounced) {
+      suddenDeathAnnounced = true;
+      streakBannerEl.textContent = "SUDDEN DEATH • EMP RING CLOSING";
+      streakBannerEl.classList.remove("hidden");
+      sound.play("overdrive");
+      setTimeout(() => streakBannerEl.classList.add("hidden"), 2600);
+    }
     aliveCountEl.textContent = `${state.bots.filter((b) => b.alive).length} ALIVE`;
   }
 
@@ -1554,6 +1574,8 @@ function enterOnlineMatch(payload: {
   turntable.visible = false;
   activeModeLabel = payload.inviteCode;
   sim = payload.state;
+  suddenDeathAnnounced = false;
+  matchTimerEl.classList.remove("sudden-death");
   predSim = null;
   predErrX = 0;
   predErrZ = 0;
@@ -1927,6 +1949,20 @@ document.querySelectorAll<HTMLButtonElement>(".size-btn").forEach((btn) => {
   });
 });
 
+// AI Difficulty Selector (ROOKIE / PRO / APEX)
+document.querySelectorAll<HTMLButtonElement>(".diff-btn").forEach((btn) => {
+  const d = (btn.dataset.diff ?? "pro") as AiDifficulty;
+  btn.classList.toggle("active", d === activeAiDifficulty);
+  btn.addEventListener("click", () => {
+    sound.unlock();
+    activeAiDifficulty = d;
+    localStorage.setItem("bb_ai_diff", d);
+    document.querySelectorAll(".diff-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    sound.play("pad_pickup");
+  });
+});
+
 renderArenaPicker();
 renderGarageOptions();
 rebuildPreview();
@@ -2207,7 +2243,9 @@ function animate(now: number): void {
       }
     }
 
-    arena.sync(sim.pads, sim.crane, elapsed, sim.pillars, sim.crates, sim.mines, sim.boostStrips);
+    const empRingR =
+      sim.mode !== "training" ? getSuddenDeathRingRadius(sim.timeRemaining, sim.arenaSize, DEFAULT_REMOTE_CONFIG.arenaRadius) : null;
+    arena.sync(sim.pads, sim.crane, elapsed, sim.pillars, sim.crates, sim.mines, sim.boostStrips, empRingR);
     aimReticle.visible = phase === "battle";
     const lockedBot =
       phase === "battle" && lockedTargetId ? sim.bots.find((b) => b.id === lockedTargetId && b.alive) : null;
