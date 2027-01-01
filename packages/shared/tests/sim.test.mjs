@@ -8,6 +8,7 @@ import {
   computePowerBudget,
   SUDDEN_DEATH_SEC,
   getArenaShape,
+  getFlipPanels,
   getSuddenDeathRingRadius,
   sampleArenaSDF,
   createMatchState,
@@ -386,4 +387,23 @@ test("Sprint C: King of the Pit (koth) ticks solo holder score and declares winn
   stepSimulation(st, 1 / 10, EMPTY_INPUT, []);
   assert.equal(st.phase, "gameover", "reaching 100 KOTH points must finish match");
   assert.equal(st.winnerId, king.id, "solo zone holder must win KOTH match");
+});
+
+test("Sprint D: Floor flip-panel fires deterministically on 12s cycle and launches grounded bot", () => {
+  const st = createMatchState(
+    { body: "lohar", front: "phatak_wedge", upper: "aari_saw", garage: "agni" },
+    "FP",
+    "mumbai_dockyard",
+    "standard",
+    205
+  );
+  const fp = getFlipPanels(st.arenaSize)[0];
+  const me = st.bots[0];
+  me.deployTimer = 0;
+  me.x = fp.x; me.z = fp.z; me.y = 0; me.vy = 0;
+  st.time = 11.98;
+  const ev = [];
+  stepSimulation(st, 0.05, EMPTY_INPUT, ev);
+  assert.ok(me.vy > 8, `flip-panel must launch grounded bot upward (vy=${me.vy.toFixed(2)})`);
+  assert.ok(ev.some((e) => e.type === "floatingText" && e.text === "FLIP PANEL!"), "flip-panel callout must emit");
 });

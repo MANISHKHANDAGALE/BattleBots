@@ -52,6 +52,7 @@ import { SoundEngine } from "./audio.js";
 import { buildBotRig, syncBotRig, type BotRig } from "./botBuilder.js";
 import { crazyGames } from "./crazygames.js";
 import { FeedbackBus } from "./feedback.js";
+import { KillCamRecorder, encodeReplayCode } from "./replay.js";
 import { TouchLayoutManager } from "./touchLayout.js";
 import { network } from "./network.js";
 
@@ -205,6 +206,8 @@ const pingPillEl = document.getElementById("ping-pill")!;
 const hitArcEl = document.getElementById("hit-arc") as HTMLElement;
 const goMvpGridEl = document.getElementById("go-mvp-grid") as HTMLElement;
 const rematchBtnEl = document.getElementById("rematch-btn") as HTMLButtonElement;
+const killCamBtnEl = document.getElementById("killcam-btn") as HTMLButtonElement;
+const copyReplayBtnEl = document.getElementById("copy-replay-btn") as HTMLButtonElement;
 const rematchStatusEl = document.getElementById("rematch-status")!;
 const botCardsEl = document.getElementById("bot-cards")!;
 const playerHpBar = document.getElementById("player-hp-bar") as HTMLElement;
@@ -240,6 +243,8 @@ const save = loadSave();
 const sound = new SoundEngine();
 sound.muted = save.muted;
 sound.lang = save.lang;
+const killCam = new KillCamRecorder();
+let crowdRoarLevel = 0;
 
 // === THREE.JS SETUP ===
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -546,6 +551,7 @@ let streakTimer: number | null = null;
 
 function pushKillFeed(killer: string, victim: string, reason: string, streak: number): void {
   arena.triggerCrowdHype(1.0);
+  crowdRoarLevel = 1.0;
   const toast = document.createElement("div");
   toast.className = "kf-toast";
   toast.innerHTML = `<strong>${killer}</strong> KO'D ${victim} <span>[${reason.toUpperCase().replace("_", " ")}]</span>`;
@@ -1176,6 +1182,8 @@ function startMatch(overrideLoadout?: BotLoadout, modeLabel?: string, isTraining
     network.disconnect();
   }
   myBotId = null;
+  killCam.reset();
+  crowdRoarLevel = 0.25;
   sound.unlock();
   hideAllModals();
   clearMatchEntities();
@@ -1260,6 +1268,8 @@ function showGameOver(state: SimulationState): void {
   rematchBtnEl.disabled = false;
   rematchBtnEl.textContent = "REMATCH";
   rematchStatusEl.classList.add("hidden");
+  killCamBtnEl.disabled = !killCam.canPlay();
+  copyReplayBtnEl.textContent = "COPY CODE";
 
   const player = state.bots.find((b) => b.isPlayer)!;
   const won = state.winnerId === player.id;
@@ -1619,6 +1629,8 @@ function enterOnlineMatch(payload: {
   rematchBtnEl.disabled = false;
   rematchBtnEl.textContent = "REMATCH";
   rematchStatusEl.classList.add("hidden");
+  killCamBtnEl.disabled = !killCam.canPlay();
+  copyReplayBtnEl.textContent = "COPY CODE";
   updatePingBadge(network.rttMs);
   if (sim.arenaId && (sim.arenaId !== save.arena || (sim.arenaSize && sim.arenaSize !== activeArenaSize))) {
     switchArena(sim.arenaId, sim.arenaSize);
@@ -1864,6 +1876,24 @@ document.getElementById("rematch-btn")!.addEventListener("click", () => {
   else startMatch();
 });
 document.getElementById("garage-btn")!.addEventListener("click", returnToMenu);
+killCamBtnEl.addEventListener("click", () => {
+  if (!sim || !killCam.canPlay()) return;
+  const focus = sim.bots.find((b) => !b.alive) ?? sim.bots[0];
+  gameoverUI.classList.add("hidden");
+  hudUI.classList.add("hidden");
+  killCam.startPlayback(focus.x, focus.z);
+  sound.play("overdrive");
+});
+copyReplayBtnEl.addEventListener("click", () => {
+  if (!sim) return;
+  const code = encodeReplayCode(sim, killCam.getLastFrame());
+  navigator.clipboard?.writeText(code).catch(() => {});
+  copyReplayBtnEl.textContent = "COPIED!";
+  setTimeout(() => {
+    copyReplayBtnEl.textContent = "COPY CODE";
+  }, 1800);
+  sound.play("pad_pickup");
+});
 
 const playerNameInput = document.getElementById("player-name-input") as HTMLInputElement;
 playerNameInput.value = save.playerName;
@@ -2129,7 +2159,12 @@ function animate(now: number): void {
     attackBufferTimer = Math.max(0, attackBufferTimer - rawDt);
     dashBufferTimer = Math.max(0, dashBufferTimer - rawDt);
 
-    if (feedback.freezeTimer <= 0) {
+    if (killCam.active) {
+      const stillPlaying = killCam.stepPlayback(sim, rawDt);
+      if (!stillPlaying) {
+        gameoverUI.classList.remove("hidden");
+      }
+    } else if (feedback.freezeTimer <= 0) {
       // Spiral-of-death guard + slow-mo final KO scale
       accumulator = Math.min(0.1, accumulator + rawDt * feedback.slowMoScale);
       const step = DEFAULT_REMOTE_CONFIG.fixedDt;
@@ -2148,6 +2183,7 @@ function animate(now: number): void {
             stepSimulation(predSim, step, buildPredictionInputMap(predSim, myBotId, pIn), dummyEvents, DEFAULT_REMOTE_CONFIG);
           }
         }
+        killCam.record(sim);
         accumulator = 0;
         if (sim.phase === "gameover" && phase !== "gameover") {
           showGameOver(sim);
@@ -2163,6 +2199,7 @@ function animate(now: number): void {
             }
           }
           feedback.emit(events);
+          killCam.record(sim);
           accumulator -= step;
           if (sim.phase === "gameover" && phase !== "gameover") {
             showGameOver(sim);
@@ -2443,7 +2480,15 @@ function animate(now: number): void {
       camera.updateProjectionMatrix();
     }
 
-    if (cinematicIntroTimer > 0) {
+    if (killCam.active) {
+      const orbitA = elapsed * 0.55;
+      camera.position.set(
+        killCam.focusX + Math.cos(orbitA) * 11.5,
+        6.2,
+        killCam.focusZ + Math.sin(orbitA) * 11.5
+      );
+      camera.lookAt(killCam.focusX, 0.75, killCam.focusZ);
+    } else if (cinematicIntroTimer > 0) {
       cinematicIntroTimer = Math.max(0, cinematicIntroTimer - rawDt);
       const t = cinematicIntroTimer / 1.05;
       const sweepAngle = t * 0.78;
@@ -2553,6 +2598,29 @@ function animate(now: number): void {
     Boolean(localP && localP.alive && phase === "battle"),
     Boolean(localP && localP.overdriveTimer > 0)
   );
+  // Audio 2.0: Weapon spin/charge whine & reactive crowd roar intensity bus!
+  const isWhineWeapon = Boolean(
+    localP &&
+      (localP.loadout.upper === "chakri_bar" ||
+        localP.loadout.upper === "charkha_flail" ||
+        localP.loadout.upper === "aghor_beam" ||
+        localP.loadout.upper === "railgun_lance" ||
+        localP.loadout.front === "chakki_drum")
+  );
+  const whineIntensity = localP
+    ? localP.loadout.upper === "railgun_lance" && localP.attackCd > 0 && localP.attackCd < 0.35
+      ? 0.9
+      : Math.min(1, localP.charge / 100 * 0.65 + (localP.attackAnimTimer > 0 ? 0.35 : 0))
+    : 0;
+  sound.updateWeaponWhine(
+    whineIntensity,
+    Boolean(isWhineWeapon && localP && localP.alive && phase === "battle"),
+    localP?.loadout.upper === "aghor_beam" ? 420 : localP?.loadout.upper === "railgun_lance" ? 560 : 240
+  );
+  const sdBoost = sim && sim.mode === "knockout" && sim.timeRemaining < SUDDEN_DEATH_SEC ? 0.62 : 0;
+  const lowHpBoost = localP && localP.alive && localP.hp < localP.maxHp * 0.3 ? 0.45 : 0;
+  crowdRoarLevel = Math.max(sdBoost, lowHpBoost, crowdRoarLevel - rawDt * 0.25);
+  sound.updateCrowdRoar(crowdRoarLevel, phase === "battle" || killCam.active);
   document.body.classList.toggle("low-hp", Boolean(localP && localP.alive && phase === "battle" && localP.hp < localP.maxHp * 0.28));
   if (localP && localP.alive && phase === "battle") {
     if (lastPlayerHp > 0 && localP.hp < lastPlayerHp - 0.5) {

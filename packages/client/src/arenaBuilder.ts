@@ -5,8 +5,11 @@ import { loadGlbPart } from "./glbLoader.js";
 import {
   ARENA_SIZE_MULT,
   DEFAULT_REMOTE_CONFIG,
+  FLIP_PANEL_CYCLE_SEC,
+  FLIP_PANEL_WARN_SEC,
   getArenaOutlinePoints,
   getArenaShape,
+  getFlipPanels,
   type ArenaId,
   type ArenaSize,
   type BoostStripState,
@@ -1697,6 +1700,29 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: Aren
   // Persistent floor hazards pool (oil slicks, burning puddles, Bhanwar Vortex singularities!)
   const hazardMeshes = new Map<string, THREE.Group>();
 
+  // Deterministic BattleBots-TV Floor Flip-Panels (hinged hazard plates matching sim.ts!)
+  const flipPanelDefs = getFlipPanels(arenaSize);
+  const flipPanelLids: THREE.Mesh[] = [];
+  const flipPanelRims: THREE.Mesh[] = [];
+  const flipPlateGeo = new THREE.BoxGeometry(3.2, 0.14, 3.2);
+  flipPlateGeo.translate(1.6, 0, 0);
+  const flipPlateMat = new THREE.MeshStandardMaterial({ color: 0x2a3342, metalness: 0.72, roughness: 0.34 });
+  for (const fp of flipPanelDefs) {
+    const fGroup = new THREE.Group();
+    fGroup.position.set(fp.x, 0.04, fp.z);
+    const rim = new THREE.Mesh(
+      new THREE.RingGeometry(fp.radius * 0.92, fp.radius * 1.1, 4).rotateX(-Math.PI / 2).rotateY(Math.PI / 4),
+      new THREE.MeshBasicMaterial({ color: 0xffb830, transparent: true, opacity: 0.38, side: THREE.DoubleSide })
+    );
+    rim.position.y = 0.03;
+    const lid = new THREE.Mesh(flipPlateGeo, flipPlateMat);
+    lid.position.set(-1.6, 0.02, 0);
+    fGroup.add(rim, lid);
+    group.add(fGroup);
+    flipPanelLids.push(lid);
+    flipPanelRims.push(rim);
+  }
+
   const sync = (
     pads: PowerPadState[],
     crane: CraneHazardState,
@@ -1795,6 +1821,16 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: Aren
       empFloorRing.visible = false;
     }
     // Scroll LED scoreboard banner + boost strip chevrons + gently drift dust/snow/ember motes!
+    const fpPhase = time % FLIP_PANEL_CYCLE_SEC;
+    const fpWarn = fpPhase >= FLIP_PANEL_CYCLE_SEC - FLIP_PANEL_WARN_SEC;
+    const fpLift = fpPhase < 0.38 ? Math.sin((fpPhase / 0.38) * Math.PI) * 0.62 : 0;
+    for (let i = 0; i < flipPanelLids.length; i++) {
+      flipPanelLids[i].rotation.z = fpLift;
+      (flipPanelRims[i].material as THREE.MeshBasicMaterial).opacity = fpWarn
+        ? 0.62 + Math.sin(time * 22) * 0.32
+        : 0.25;
+      (flipPanelRims[i].material as THREE.MeshBasicMaterial).color.setHex(fpWarn ? 0xff4d29 : 0xffb830);
+    }
     bannerTex.offset.x = (time * 0.045) % 1;
     boostTex.offset.x = -(time * 1.45) % 1;
     craneArm.rotation.y = Math.sin(time * 0.25) * 0.22;

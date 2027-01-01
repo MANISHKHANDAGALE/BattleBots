@@ -333,6 +333,30 @@ export function computePowerBudget(loadout: BotLoadout): PowerBudgetResult {
 }
 
 export const SUDDEN_DEATH_SEC = 30;
+export const FLIP_PANEL_CYCLE_SEC = 12;
+export const FLIP_PANEL_WARN_SEC = 1.6;
+
+export interface FlipPanelDef {
+  id: string;
+  x: number;
+  z: number;
+  radius: number;
+}
+
+/**
+ * Deterministic BattleBots-TV floor flip-panel hazards (0 extra snapshot bytes!).
+ */
+export function getFlipPanels(
+  arenaSize: "compact" | "standard" | "colossal" = "standard",
+  baseOffset = 9.0
+): FlipPanelDef[] {
+  const s = ARENA_SIZE_MULT[arenaSize] ?? 1.12;
+  const off = baseOffset * Math.min(1.25, s);
+  return [
+    { id: "fp_0", x: -off, z: off * 0.45, radius: 1.85 },
+    { id: "fp_1", x: off, z: -off * 0.45, radius: 1.85 },
+  ];
+}
 
 /**
  * Deterministic shrinking EMP ring radius during the final 30 seconds of a knockout match.

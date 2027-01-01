@@ -42,6 +42,11 @@ export class SoundEngine {
   private engineSub: OscillatorNode | null = null;
   private engineFilter: BiquadFilterNode | null = null;
   private engineGain: GainNode | null = null;
+  private whineOsc: OscillatorNode | null = null;
+  private whineGain: GainNode | null = null;
+  private crowdSrc: AudioBufferSourceNode | null = null;
+  private crowdFilter: BiquadFilterNode | null = null;
+  private crowdGain: GainNode | null = null;
   private readonly bpm = 126;
   private readonly lookaheadMs = 25;
   private readonly scheduleAheadS = 0.12;
@@ -239,6 +244,64 @@ export class SoundEngine {
       this.bgmTimer = null;
     }
     this.updateEngine(0, 0, false, false);
+    this.updateWeaponWhine(0, false);
+    this.updateCrowdRoar(0, false);
+  }
+
+  /**
+   * Weapon-specific spinner/charge whine (Game Engine Architecture).
+   */
+  public updateWeaponWhine(intensity01: number, active: boolean, baseHz = 280): void {
+    if (this.muted || !active || !this.ctx || !this.sfxBus || this.ctx.state !== "running") {
+      if (this.whineGain && this.ctx) {
+        this.whineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.06);
+      }
+      return;
+    }
+    const ctx = this.ctx;
+    if (!this.whineOsc || !this.whineGain) {
+      this.whineOsc = ctx.createOscillator();
+      this.whineGain = ctx.createGain();
+      this.whineOsc.type = "triangle";
+      this.whineGain.gain.value = 0;
+      this.whineOsc.connect(this.whineGain);
+      this.whineGain.connect(this.sfxBus);
+      this.whineOsc.start();
+    }
+    const lvl = Math.max(0, Math.min(1, intensity01));
+    this.whineOsc.frequency.setTargetAtTime(baseHz + lvl * 520, ctx.currentTime, 0.06);
+    this.whineGain.gain.setTargetAtTime(lvl * 0.022, ctx.currentTime, 0.08);
+  }
+
+  /**
+   * Dynamic stadium crowd roar intensity bus reacting to Sudden Death, KOs & clutches.
+   */
+  public updateCrowdRoar(level01: number, active: boolean): void {
+    if (this.muted || !active || !this.ctx || !this.musicBus || !this.noiseBuffer || this.ctx.state !== "running") {
+      if (this.crowdGain && this.ctx) {
+        this.crowdGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.14);
+      }
+      return;
+    }
+    const ctx = this.ctx;
+    if (!this.crowdSrc || !this.crowdFilter || !this.crowdGain) {
+      this.crowdSrc = ctx.createBufferSource();
+      this.crowdSrc.buffer = this.noiseBuffer;
+      this.crowdSrc.loop = true;
+      this.crowdFilter = ctx.createBiquadFilter();
+      this.crowdFilter.type = "bandpass";
+      this.crowdFilter.frequency.value = 680;
+      this.crowdFilter.Q.value = 0.85;
+      this.crowdGain = ctx.createGain();
+      this.crowdGain.gain.value = 0;
+      this.crowdSrc.connect(this.crowdFilter);
+      this.crowdFilter.connect(this.crowdGain);
+      this.crowdGain.connect(this.musicBus);
+      this.crowdSrc.start();
+    }
+    const lvl = Math.max(0, Math.min(1, level01));
+    this.crowdFilter.frequency.setTargetAtTime(520 + lvl * 720, ctx.currentTime, 0.18);
+    this.crowdGain.gain.setTargetAtTime(0.008 + lvl * 0.065, ctx.currentTime, 0.18);
   }
 
   /**

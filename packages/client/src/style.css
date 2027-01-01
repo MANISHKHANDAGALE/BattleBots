@@ -1657,14 +1657,14 @@ button:focus-visible, input:focus-visible {
 }
 
 /* Primary CTA: Single unmistakable molten-gold hardware trigger */
-.cta-btn {
-  background: linear-gradient(95deg, #ffb24d 0%, #ff7a18 100%) !important;
-  color: #090c10 !important;
+body .cta-btn {
+  background: linear-gradient(95deg, #ffb24d 0%, #ff7a18 100%);
+  color: #090c10;
   font-family: "Chakra Petch", sans-serif;
   font-weight: 700;
   letter-spacing: 0.12em;
-  border: 0 !important;
-  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px)) !important;
+  border: 0;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
   box-shadow: 0 8px 28px rgba(255, 122, 24, 0.28);
   transition: transform 0.12s ease, filter 0.15s ease, box-shadow 0.15s ease;
 }
@@ -1678,12 +1678,12 @@ button:focus-visible, input:focus-visible {
 }
 
 /* Secondary & ghost hardware buttons */
-.menu-btn,
-.secondary-btn {
+body .menu-btn,
+body .secondary-btn {
   background: rgba(13, 18, 26, 0.62);
   border: 1px solid var(--hw-line);
   border-radius: 2px;
-  clip-path: none !important;
+  clip-path: none;
   letter-spacing: 0.1em;
   transition: border-color 0.15s ease, background 0.15s ease, padding-left 0.15s ease;
 }
@@ -1699,11 +1699,11 @@ button:focus-visible, input:focus-visible {
 }
 
 /* Stadium Picker: Clean low-chrome grid with single active gold tick */
-.arena-chip {
+body .arena-chip {
   background: rgba(12, 16, 23, 0.72);
   border: 1px solid var(--hw-line);
   border-radius: 2px;
-  clip-path: none !important;
+  clip-path: none;
 }
 .arena-chip.active {
   background: rgba(255, 178, 77, 0.12);
@@ -1712,11 +1712,11 @@ button:focus-visible, input:focus-visible {
 }
 
 /* Garage Panels: Anodized obsidian glass + sliding underline tabs */
-.panel {
+body .panel {
   background: var(--hw-bg);
   border: 1px solid var(--hw-line);
   border-top: 2px solid var(--hw-gold);
-  clip-path: none !important;
+  clip-path: none;
   border-radius: 2px;
   backdrop-filter: blur(18px);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.56);
@@ -1789,38 +1789,38 @@ button:focus-visible, input:focus-visible {
 }
 
 /* Garage Tabs: Clean architectural underline tabs (no cluttered bevel boxes!) */
-.tab-bar {
+body .tab-bar {
   background: transparent;
   border-bottom: 1px solid var(--hw-line);
-  gap: 0 !important;
+  gap: 0;
   padding: 0;
 }
-.tab-btn {
-  background: transparent !important;
-  border: 0 !important;
-  border-bottom: 2px solid transparent !important;
-  border-radius: 0 !important;
-  clip-path: none !important;
+body .tab-bar .tab-btn {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  clip-path: none;
   color: var(--hw-dim);
   letter-spacing: 0.12em;
   font-size: 10.5px;
   padding: 10px 6px;
   transition: color 0.15s ease, border-color 0.15s ease;
 }
-.tab-btn:hover {
+body .tab-bar .tab-btn:hover {
   color: var(--hw-bone);
 }
-.tab-btn.active {
-  color: var(--hw-gold) !important;
-  border-bottom-color: var(--hw-gold) !important;
+body .tab-bar .tab-btn.active {
+  color: var(--hw-gold);
+  border-bottom-color: var(--hw-gold);
 }
 
 /* Option Cards: Sleek minimal hairlines */
-.opt-btn {
+body .opt-btn {
   background: rgba(255, 255, 255, 0.025);
   border: 1px solid var(--hw-line);
   border-radius: 2px;
-  clip-path: none !important;
+  clip-path: none;
   transition: border-color 0.14s ease, background 0.14s ease;
 }
 .opt-btn:hover {
@@ -1838,12 +1838,12 @@ button:focus-visible, input:focus-visible {
   background: rgba(4, 6, 10, 0.68);
   backdrop-filter: blur(10px);
 }
-.byow-card {
+body .byow-card {
   background: rgba(9, 13, 19, 0.94);
   border: 1px solid var(--hw-line);
   border-top: 2px solid var(--hw-gold);
   border-radius: 2px;
-  clip-path: none !important;
+  clip-path: none;
   position: relative;
 }
 .byow-card::before,
@@ -1866,12 +1866,12 @@ button:focus-visible, input:focus-visible {
   right: 6px;
   border-width: 0 1px 1px 0;
 }
-.tut-card {
+body .tut-card {
   background: rgba(255, 255, 255, 0.025);
   border: 1px solid var(--hw-line);
   border-left: 2px solid var(--hw-gold);
   border-radius: 2px;
-  clip-path: none !important;
+  clip-path: none;
 }
 .code-input,
 .keybind-row {

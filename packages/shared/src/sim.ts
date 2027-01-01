@@ -3,10 +3,12 @@ import {
   ARENA_LIST,
   ARENA_SIZE_MULT,
   DEFAULT_REMOTE_CONFIG,
+  FLIP_PANEL_CYCLE_SEC,
   SUDDEN_DEATH_SEC,
   WEAPON_SPECS,
   computePowerBudget,
   getArenaShape,
+  getFlipPanels,
   getSuddenDeathRingRadius,
   sampleArenaSDF,
 } from "./config.js";
@@ -1168,6 +1170,24 @@ export function stepSimulation(
           const nx = dx / Math.max(0.05, d);
           const nz = dz / Math.max(0.05, d);
           applyDamage(bot, null, 22, nx * 16, nz * 16, true, events, cfg);
+        }
+      }
+    }
+  }
+
+  // Deterministic BattleBots-TV Floor Flip-Panel hazards (fires every 12s, 0 extra wire bytes!)
+  const prevFlipIdx = Math.floor(Math.max(0, state.time - dt) / FLIP_PANEL_CYCLE_SEC);
+  const currFlipIdx = Math.floor(state.time / FLIP_PANEL_CYCLE_SEC);
+  if (currFlipIdx > prevFlipIdx && state.mode !== "training") {
+    for (const fp of getFlipPanels(state.arenaSize)) {
+      events.push({ type: "ringWave", x: fp.x, z: fp.z, color: "#ffb830", maxRadius: fp.radius * 1.9 });
+      events.push({ type: "sparks", x: fp.x, y: 0.3, z: fp.z, color: "#ffb830", count: 14, speed: 8.5 });
+      for (const bot of state.bots) {
+        if (!bot.alive || bot.y > 0.45) continue;
+        if (Math.hypot(bot.x - fp.x, bot.z - fp.z) <= fp.radius + bot.radius) {
+          bot.vy = Math.max(bot.vy, 10.6);
+          events.push({ type: "floatingText", x: bot.x, y: 2.1, z: bot.z, text: "FLIP PANEL!", color: "#ffb830", scale: 1.15 });
+          events.push({ type: "soundEvent", cue: "hit_heavy" });
         }
       }
     }
