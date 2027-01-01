@@ -2148,3 +2148,109 @@ button:focus-visible, input:focus-visible {
     background: rgba(255, 178, 77, 0.14);
   }
 }
+
+/* === CUSTOMIZABLE TOUCH LAYOUT & DRAG EDITOR OVERLAY === */
+body.touch-edit-mode #touch-controls {
+  display: block !important;
+  pointer-events: auto !important;
+  z-index: 95 !important;
+}
+#touch-controls.custom-layout-active #touch-actions {
+  position: static !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+#touch-controls.custom-layout-active #joystick-zone,
+#touch-controls.custom-layout-active #touch-actions button {
+  position: fixed !important;
+  right: auto;
+  bottom: auto;
+  z-index: 96;
+}
+.tc-editing-selected {
+  outline: 2px dashed #ffb24d !important;
+  outline-offset: 4px;
+  box-shadow: 0 0 22px rgba(255, 178, 77, 0.55) !important;
+}
+#touch-editor-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+  background:
+    linear-gradient(rgba(255, 178, 77, 0.06) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, rgba(255, 178, 77, 0.06) 1px, transparent 1px) 0 0 / 32px 32px,
+    rgba(4, 6, 10, 0.58);
+}
+.te-toolbar {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  background: rgba(9, 13, 20, 0.94);
+  border: 1px solid rgba(255, 178, 77, 0.45);
+  border-radius: 3px;
+  pointer-events: auto;
+  z-index: 99;
+}
+.te-presets, .te-actions { display: flex; gap: 5px; }
+#touch-editor-overlay button,
+#touch-editor-overlay select {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #f4f1ea;
+  border-radius: 2px;
+  padding: 6px 9px;
+  font-family: "Chakra Petch", sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+#touch-editor-overlay .te-save-btn {
+  background: linear-gradient(95deg, #ffb24d, #ff7a18);
+  color: #090c10;
+  border: 0;
+}
+.te-props {
+  position: fixed;
+  top: 62px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  background: rgba(9, 13, 20, 0.94);
+  border: 1px solid rgba(244, 241, 234, 0.18);
+  border-radius: 3px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  pointer-events: auto;
+  z-index: 99;
+}
+.te-props label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: rgba(226, 232, 240, 0.8);
+}
+.te-props input[type="range"] { width: 72px; }
+.te-tip {
+  position: fixed;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: rgba(244, 241, 234, 0.72);
+  background: rgba(6, 9, 14, 0.76);
+  padding: 5px 12px;
+  border-radius: 2px;
+  white-space: nowrap;
+}

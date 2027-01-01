@@ -42,6 +42,7 @@ import { SoundEngine } from "./audio.js";
 import { buildBotRig, syncBotRig, type BotRig } from "./botBuilder.js";
 import { crazyGames } from "./crazygames.js";
 import { FeedbackBus } from "./feedback.js";
+import { TouchLayoutManager } from "./touchLayout.js";
 import { network } from "./network.js";
 
 interface Keybinds {
@@ -614,12 +615,13 @@ const joyZone = document.getElementById("joystick-zone")!;
 const joyKnob = document.getElementById("joystick-knob") as HTMLElement;
 let joyActive = false;
 joyZone.addEventListener("pointerdown", (e) => {
+  if (touchLayout.isEditing()) return;
   joyActive = true;
   joyZone.setPointerCapture(e.pointerId);
   updateJoystick(e);
 });
 joyZone.addEventListener("pointermove", (e) => {
-  if (joyActive) updateJoystick(e);
+  if (joyActive && !touchLayout.isEditing()) updateJoystick(e);
 });
 const resetJoy = () => {
   joyActive = false;
@@ -645,17 +647,24 @@ function updateJoystick(e: PointerEvent): void {
   touchMoveX = dx / max;
   touchMoveZ = dy / max;
 }
-const tAtkBtn = document.getElementById("t-atk")!;
-tAtkBtn.addEventListener("pointerdown", () => { sound.unlock(); touchAttack = true; });
-tAtkBtn.addEventListener("pointerup", () => (touchAttack = false));
-tAtkBtn.addEventListener("pointercancel", () => (touchAttack = false));
-tAtkBtn.addEventListener("pointerleave", () => (touchAttack = false));
-document.getElementById("t-dash")!.addEventListener("pointerdown", () => { sound.unlock(); queuedDash = true; });
-document.getElementById("t-emp")!.addEventListener("pointerdown", () => { sound.unlock(); queuedEmp = true; });
-document.getElementById("t-side")?.addEventListener("pointerdown", () => { sound.unlock(); queuedSideAction = true; });
-document.getElementById("t-patch")?.addEventListener("pointerdown", () => { sound.unlock(); queuedPatch = true; });
-document.getElementById("t-item")?.addEventListener("pointerdown", () => { sound.unlock(); queuedUseItem = true; });
-document.getElementById("t-ult")!.addEventListener("pointerdown", () => { sound.unlock(); queuedUlt = true; });
+const touchLayout = new TouchLayoutManager((action, pressed) => {
+  if (pressed) sound.unlock();
+  if (action === "attack") {
+    touchAttack = pressed;
+  } else if (pressed) {
+    if (action === "dash") queuedDash = true;
+    else if (action === "emp") queuedEmp = true;
+    else if (action === "side") queuedSideAction = true;
+    else if (action === "patch") queuedPatch = true;
+    else if (action === "item") queuedUseItem = true;
+    else if (action === "ult") queuedUlt = true;
+  }
+});
+touchLayout.bindButtons();
+document.getElementById("edit-touch-btn")?.addEventListener("click", () => {
+  hideAllModals();
+  touchLayout.openEditor();
+});
 
 // === HELPERS ===
 function hideAllModals(): void {
