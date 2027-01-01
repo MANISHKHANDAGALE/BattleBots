@@ -1300,9 +1300,9 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: Aren
     craneLoad.add(glbCrane);
   });
 
-  // 6 perimeter Bloodshot floodlight truss towers framing every stadium skyline!
+  // 6 perimeter Bloodshot floodlight truss towers framing every stadium skyline (scaled outside standR!)
   const towerCount = 6;
-  const towerDist = DEFAULT_REMOTE_CONFIG.arenaRadius + 6.5;
+  const towerDist = standR + 5.2;
   for (let i = 0; i < towerCount; i++) {
     const a = (i / towerCount) * Math.PI * 2 + Math.PI / 6;
     loadGlbPart("arena/arena_light_tower", { __accent: arenaTheme.hazardColor }, (tower) => {
@@ -1313,8 +1313,8 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: Aren
     });
   }
 
-  // 4 unique multi-structure Bloodshot skyline landmarks tailored to each of the 7 stadiums!
-  const landmarkDist = DEFAULT_REMOTE_CONFIG.arenaRadius + 16.5;
+  // 4 unique multi-structure Bloodshot skyline landmarks tailored to each of the 7 stadiums (outside standR!)
+  const landmarkDist = standR + 15.2;
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
     loadGlbPart(`arena/landmarks/${arenaId}`, { __accent: arenaTheme.hazardColor }, (lm) => {
@@ -1325,20 +1325,20 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: Aren
     });
   }
 
-  // === PHASE 1: BATTLEBOX KICKPLATE PERIMETER (snapped strictly to circle arenas; non-circles use exact SDF walls above!) ===
+  // === PHASE 1: BATTLEBOX KICKPLATE PERIMETER (strictly scaled to r so ZERO clipping on COLOSSAL!) ===
   if (arenaShape.kind === "circle") {
     const bayCount = 16;
-    const bayR = DEFAULT_REMOTE_CONFIG.arenaRadius + 0.52;
+    const bayR = r + 0.52;
     for (let i = 0; i < bayCount; i++) {
       const a = (i / bayCount) * Math.PI * 2;
       loadGlbPart("arena/arena_wall_bay", { __accent: arenaTheme.hazardColor }, (bay) => {
         bay.position.set(Math.cos(a) * bayR, 0, Math.sin(a) * bayR);
         bay.rotation.y = -a;
-        bay.scale.set(1.0, 1.0, 1.52);
+        bay.scale.set(1.0, 1.0, 1.52 * (ARENA_SIZE_MULT[arenaSize] ?? 1.12));
         group.add(bay);
       });
     }
-    const cornerR = DEFAULT_REMOTE_CONFIG.arenaRadius - 0.15;
+    const cornerR = r - 0.15;
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
       loadGlbPart("arena/arena_corner_bumper", { __accent: arenaTheme.hazardColor }, (bumper) => {
@@ -1359,9 +1359,9 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: Aren
     }
   }
 
-  // === PHASE 2A: 4 COLOR-CODED STARTING SQUARES (flush polygonOffset decals) ===
+  // === PHASE 2A: 4 COLOR-CODED STARTING SQUARES (scaled with arenaSize!) ===
   const startColors = [0xef4444, 0x3b82f6, 0xf59e0b, 0x06b6d4];
-  const spawnR = 10.5;
+  const spawnR = 10.5 * (ARENA_SIZE_MULT[arenaSize] ?? 1.12);
   for (let i = 0; i < 4; i++) {
     const a = Math.PI * 0.5 + (i * Math.PI) / 2;
     const padBorder = new THREE.Mesh(

@@ -19,20 +19,20 @@ All modular chassis, weapons, and attachments are authored with beveled OpenPBR 
 
 <table>
   <tr>
-    <td align="center"><img src="packages/client/public/assets/previews/heroes/lohar.png" width="240" alt="Lohar" /><br /><strong>Lohar</strong><br /><sub>Balanced Steel Rig</sub></td>
-    <td align="center"><img src="packages/client/public/assets/previews/robowars/baagh.png" width="240" alt="Baagh" /><br /><strong>Baagh</strong><br /><sub>Fast Razor Striker</sub></td>
-    <td align="center"><img src="packages/client/public/assets/previews/heroes/gajraj.png" width="240" alt="Gajraj" /><br /><strong>Gajraj</strong><br /><sub>Heavy Tusk Juggernaut</sub></td>
+    <td align="center"><img src="packages/client/public/assets/previews/heroes/lohar.webp" width="240" alt="Lohar" /><br /><strong>Lohar</strong><br /><sub>Balanced Steel Rig</sub></td>
+    <td align="center"><img src="packages/client/public/assets/previews/robowars/baagh.webp" width="240" alt="Baagh" /><br /><strong>Baagh</strong><br /><sub>Fast Razor Striker</sub></td>
+    <td align="center"><img src="packages/client/public/assets/previews/heroes/gajraj.webp" width="240" alt="Gajraj" /><br /><strong>Gajraj</strong><br /><sub>Heavy Tusk Juggernaut</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="packages/client/public/assets/previews/heroes/mayura.png" width="240" alt="Mayura" /><br /><strong>Mayura</strong><br /><sub>Full-Body Ring Spinner</sub></td>
-    <td align="center"><img src="packages/client/public/assets/previews/heroes/toofan.png" width="240" alt="Toofan" /><br /><strong>Toofan</strong><br /><sub>Ultra-Fast Drift Razor</sub></td>
-    <td align="center"><img src="packages/client/public/assets/previews/heroes/indra.png" width="240" alt="Indra" /><br /><strong>Indra</strong><br /><sub>Heavy Striker Variant</sub></td>
+    <td align="center"><img src="packages/client/public/assets/previews/heroes/mayura.webp" width="240" alt="Mayura" /><br /><strong>Mayura</strong><br /><sub>Full-Body Ring Spinner</sub></td>
+    <td align="center"><img src="packages/client/public/assets/previews/heroes/toofan.webp" width="240" alt="Toofan" /><br /><strong>Toofan</strong><br /><sub>Ultra-Fast Drift Razor</sub></td>
+    <td align="center"><img src="packages/client/public/assets/previews/heroes/indra.webp" width="240" alt="Indra" /><br /><strong>Indra</strong><br /><sub>Heavy Striker Variant</sub></td>
   </tr>
 </table>
 
 ### Modular Weapon Archetypes
 
-| <img src="packages/client/public/assets/previews/robowars/wedge.png" width="220" alt="Wedge" /> | <img src="packages/client/public/assets/previews/robowars/saw.png" width="220" alt="Saw" /> |
+| <img src="packages/client/public/assets/previews/robowars/wedge.webp" width="220" alt="Wedge" /> | <img src="packages/client/public/assets/previews/robowars/saw.webp" width="220" alt="Saw" /> |
 | :---: | :---: |
 | **Flippers, Wedges & Crushers** | **High-RPM Saws, Bars & Drums** |
 | Low-profile front ramps, hydraulic jaws, twin blasters, and shock rams | Kinetic spinners, heavy hammers, railgun lances, mortars, and BYOW custom shapes |

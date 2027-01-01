@@ -1,7 +1,8 @@
 import { AI_PRESETS, BOT_ROSTER_MAP, UPPER_PARTS, computeStats } from "./catalog.js";
-import { ARENA_LIST, DEFAULT_REMOTE_CONFIG, getArenaShape, sampleArenaSDF } from "./config.js";
+import { ARENA_LIST, ARENA_SIZE_MULT, DEFAULT_REMOTE_CONFIG, getArenaShape, sampleArenaSDF } from "./config.js";
 import type {
   ArenaId,
+  ArenaSize,
   BotInput,
   BotLoadout,
   BotState,
@@ -29,9 +30,9 @@ function allocMineId(state: SimulationState): string {
   return `mine_${n}`;
 }
 
-function createBot(id: string, name: string, isPlayer: boolean, loadout: BotLoadout, angle: number): BotState {
+function createBot(id: string, name: string, isPlayer: boolean, loadout: BotLoadout, angle: number, spawnScale = 1.0): BotState {
   const stats = computeStats(loadout);
-  const spawnR = 10.5;
+  const spawnR = 10.5 * spawnScale;
   return {
     id,
     name,
@@ -232,8 +233,13 @@ function createBoostStrips(arenaId: ArenaId = "mumbai_dockyard") {
   });
 }
 
-export function createTrainingState(playerLoadout: BotLoadout, arenaId: ArenaId = "mumbai_dockyard"): SimulationState {
-  const player = createBot("player", "YOU", true, { ...playerLoadout }, Math.PI * 0.5);
+export function createTrainingState(
+  playerLoadout: BotLoadout,
+  arenaId: ArenaId = "mumbai_dockyard",
+  arenaSize: ArenaSize = "standard"
+): SimulationState {
+  const sc = ARENA_SIZE_MULT[arenaSize] ?? 1.12;
+  const player = createBot("player", "YOU", true, { ...playerLoadout }, Math.PI * 0.5, sc);
   player.x = -3.8;
   player.z = 0;
   player.y = 0;
@@ -259,6 +265,7 @@ export function createTrainingState(playerLoadout: BotLoadout, arenaId: ArenaId 
     phase: "battle",
     mode: "training",
     arenaId,
+    arenaSize,
     time: 0,
     timeRemaining: 999,
     bots: [player, dummy],
@@ -270,10 +277,10 @@ export function createTrainingState(playerLoadout: BotLoadout, arenaId: ArenaId 
     nextProjId: 1,
     nextPadId: 3,
     nextMineId: 1,
-    pillars: createArenaPillars(arenaId),
-    crates: createScrapCrates(true, arenaId),
+    pillars: createArenaPillars(arenaId).map((p) => ({ ...p, x: p.x * sc, z: p.z * sc })),
+    crates: createScrapCrates(true, arenaId).map((c) => ({ ...c, x: c.x * sc, z: c.z * sc })),
     mines: [],
-    boostStrips: createBoostStrips(arenaId),
+    boostStrips: createBoostStrips(arenaId).map((b) => ({ ...b, x: b.x * sc, z: b.z * sc })),
     crane: { active: false, x: 0, z: 0, radius: 2.3, timer: 0, maxTimer: 2.4, cooldown: 999 },
     launchTimer: 0,
     launchNeedle: 0.5,
@@ -285,17 +292,24 @@ export function createTrainingState(playerLoadout: BotLoadout, arenaId: ArenaId 
   };
 }
 
-export function createMatchState(playerLoadout: BotLoadout, playerName = "YOU", arenaId: ArenaId = "mumbai_dockyard"): SimulationState {
+export function createMatchState(
+  playerLoadout: BotLoadout,
+  playerName = "YOU",
+  arenaId: ArenaId = "mumbai_dockyard",
+  arenaSize: ArenaSize = "standard"
+): SimulationState {
+  const sc = ARENA_SIZE_MULT[arenaSize] ?? 1.12;
   const bots: BotState[] = [];
   const shuffled = [...AI_PRESETS].sort(() => Math.random() - 0.5).slice(0, 3);
-  bots.push(createBot("player", playerName, true, { ...playerLoadout }, Math.PI * 0.5));
+  bots.push(createBot("player", playerName, true, { ...playerLoadout }, Math.PI * 0.5, sc));
   shuffled.forEach((p, idx) => {
-    bots.push(createBot(`ai_${idx}`, p.name, false, { ...p.loadout }, Math.PI * 0.5 + ((idx + 1) * Math.PI) / 2));
+    bots.push(createBot(`ai_${idx}`, p.name, false, { ...p.loadout }, Math.PI * 0.5 + ((idx + 1) * Math.PI) / 2, sc));
   });
 
   return {
     phase: "battle", // Instant action! No 3-second click mini-game blocking entry.
     arenaId,
+    arenaSize,
     time: 0,
     timeRemaining: DEFAULT_REMOTE_CONFIG.matchDuration,
     bots: bots.map((b) => ({ ...b, y: 0, deployTimer: 0.48 })),
@@ -306,10 +320,10 @@ export function createMatchState(playerLoadout: BotLoadout, playerName = "YOU", 
     nextProjId: 1,
     nextPadId: 2,
     nextMineId: 1,
-    pillars: createArenaPillars(arenaId),
-    crates: createScrapCrates(false, arenaId),
+    pillars: createArenaPillars(arenaId).map((p) => ({ ...p, x: p.x * sc, z: p.z * sc })),
+    crates: createScrapCrates(false, arenaId).map((c) => ({ ...c, x: c.x * sc, z: c.z * sc })),
     mines: [],
-    boostStrips: createBoostStrips(arenaId),
+    boostStrips: createBoostStrips(arenaId).map((b) => ({ ...b, x: b.x * sc, z: b.z * sc })),
     crane: {
       active: false,
       x: 0,
@@ -1408,15 +1422,16 @@ export function stepSimulation(
           bot.vz -= dirZ * 2.2;
         } else {
           const isHammer = bot.loadout.upper === "hathoda_hammer";
-          const isFlail = bot.loadout.upper === "plasma_flail";
-          const isSpinner = bot.loadout.upper === "aari_saw" || bot.loadout.upper === "chakri_bar";
+          const isFlail = bot.loadout.upper === "plasma_flail" || bot.loadout.upper === "charkha_flail";
+          const isSpinner = bot.loadout.upper === "aari_saw" || bot.loadout.upper === "chakri_bar" || bot.loadout.upper === "charkha_flail";
           const isByow = bot.loadout.upper === "byow_custom";
           const heavy = Math.max(0, Math.min(1, input.heavyCharge ?? 0));
           const isPowerStrike = heavy >= 0.45;
           // Real BattleBots KE = 1/2 I w^2 scaling: faster speed/RPM = harder spinner hits!
           const curSpd = Math.hypot(bot.vx, bot.vz);
           const rpmBonus = isSpinner ? 1 + Math.min(0.35, curSpd * 0.028) : 1;
-          const reach = (cw ? cw.reach : isHammer ? 4.25 : isFlail ? 4.3 : 3.85) + heavy * 0.65;
+          const flailReach = bot.loadout.upper === "charkha_flail" ? 4.15 + Math.min(0.7, curSpd * 0.045) : 4.3;
+          const reach = (cw ? cw.reach : isHammer ? 4.25 : isFlail ? flailReach : 3.85) + heavy * 0.65;
           const coneDot = isFlail ? -1.0 : -0.22; // Forgiving forward cleave so close visual hits ALWAYS connect!
           const baseDmg = (isByow ? 18 : isHammer ? 19 : isFlail ? 16 : 14) * rpmBonus * (1 + heavy * 0.42);
           const baseKb = (isByow ? 13.5 : isHammer ? 16.0 : isFlail ? 13.0 : 10.5) * rpmBonus * (1 + heavy * 0.52);
@@ -1472,9 +1487,9 @@ export function stepSimulation(
       }
     }
 
-    // Gentle Beyblade concave bowl pull toward center
+    // Gentle Beyblade concave bowl pull toward center (SDF-aware across COMPACT/LARGE/COLOSSAL!)
     const r = Math.hypot(bot.x, bot.z);
-    if (r > 0.35 && r < cfg.arenaRadius) {
+    if (r > 0.35 && sampleArenaSDF(bot.x, bot.z, getArenaShape(state.arenaId, state.arenaSize)).dist < 0) {
       bot.vx -= (bot.x / r) * cfg.bowlGravity * dt;
       bot.vz -= (bot.z / r) * cfg.bowlGravity * dt;
     }

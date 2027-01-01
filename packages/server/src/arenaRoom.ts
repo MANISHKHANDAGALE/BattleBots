@@ -6,6 +6,7 @@ import {
   createMatchState,
   stepSimulation,
   type ArenaId,
+  type ArenaSize,
   type BotInput,
   type BotLoadout,
   type FeedbackEvent,
@@ -17,6 +18,7 @@ interface JoinOptions {
   loadout?: BotLoadout;
   inviteCode?: string;
   arenaId?: ArenaId;
+  arenaSize?: ArenaSize;
   mode?: "quick" | "private";
 }
 
@@ -71,6 +73,7 @@ export class JugaadArenaRoom extends Room {
   private inviteCode = "";
   private mode: "quick" | "private" = "quick";
   private arenaId: ArenaId = "mumbai_dockyard";
+  private arenaSize: ArenaSize = "standard";
   private matchStarted = false;
   private backfillTimer: ReturnType<typeof setTimeout> | null = null;
   private simInterval: ReturnType<typeof setInterval> | null = null;
@@ -78,6 +81,9 @@ export class JugaadArenaRoom extends Room {
   public onCreate(options: JoinOptions): void {
     this.mode = options.mode === "private" ? "private" : "quick";
     if (options.arenaId) this.arenaId = options.arenaId;
+    if (options.arenaSize === "compact" || options.arenaSize === "standard" || options.arenaSize === "colossal") {
+      this.arenaSize = options.arenaSize;
+    }
     this.inviteCode = options.inviteCode?.toUpperCase() || generateInviteCode();
     this.setMetadata({
       mode: this.mode,
@@ -173,6 +179,7 @@ export class JugaadArenaRoom extends Room {
       inviteCode: this.inviteCode,
       mode: this.mode,
       arenaId: this.arenaId,
+      arenaSize: this.arenaSize,
       playerCount: list.length,
       maxPlayers: this.maxClients,
       players: list.map((p, idx) => ({
@@ -202,7 +209,7 @@ export class JugaadArenaRoom extends Room {
     const joined = Array.from(this.players.values());
     const hostLoadout = joined[0]?.loadout ?? DEFAULT_LOADOUT;
     const hostName = joined[0]?.name ?? "PILOT";
-    this.sim = createMatchState(hostLoadout, hostName, this.arenaId);
+    this.sim = createMatchState(hostLoadout, hostName, this.arenaId, this.arenaSize);
 
     // Bind each connected client to their own bot slot with their real stats & unique name!
     joined.forEach((p, idx) => {

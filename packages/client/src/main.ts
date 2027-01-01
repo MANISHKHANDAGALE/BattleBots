@@ -706,8 +706,9 @@ function syncAbilityLabels(): void {
   document.getElementById("lbl-ult")!.textContent = formatKeyLabel(save.keybinds.overdrive);
 }
 
-function switchArena(nextArena: ArenaId): void {
+function switchArena(nextArena: ArenaId, nextSize?: ArenaSize): void {
   save.arena = nextArena;
+  if (nextSize) activeArenaSize = nextSize;
   scene.remove(arena.group);
   arena = buildArena(nextArena, activeArenaSize);
   scene.add(arena.group);
@@ -789,12 +790,12 @@ function renderGarageOptions(): void {
   // Only show clean Bloodshot modular chassis in the Garage (hide old legacy un-revamped hulls!)
   const CLEAN_BLOODSHOT_BODIES = new Set<string>(["lohar", "baagh", "gajraj", "mayura", "toofan", "indra"]);
   const BODY_PREVIEW_IMG: Record<string, string> = {
-    lohar: "./assets/previews/heroes/lohar.png",
-    baagh: "./assets/previews/robowars/baagh.png",
-    gajraj: "./assets/previews/heroes/gajraj.png",
-    mayura: "./assets/previews/heroes/mayura.png",
-    toofan: "./assets/previews/heroes/toofan.png",
-    indra: "./assets/previews/heroes/indra.png",
+    lohar: "./assets/previews/heroes/lohar.webp",
+    baagh: "./assets/previews/robowars/baagh.webp",
+    gajraj: "./assets/previews/heroes/gajraj.webp",
+    mayura: "./assets/previews/heroes/mayura.webp",
+    toofan: "./assets/previews/heroes/toofan.webp",
+    indra: "./assets/previews/heroes/indra.webp",
   };
   for (const part of BODY_LIST) {
     if (!CLEAN_BLOODSHOT_BODIES.has(part.id)) continue;
@@ -1042,9 +1043,8 @@ function startMatch(overrideLoadout?: BotLoadout, modeLabel?: string, isTraining
   turntable.visible = false;
   activeModeLabel = modeLabel;
   sim = isTraining
-    ? createTrainingState(overrideLoadout ?? save.loadout, save.arena)
-    : createMatchState(overrideLoadout ?? save.loadout, save.playerName, save.arena);
-  sim.arenaSize = activeArenaSize;
+    ? createTrainingState(overrideLoadout ?? save.loadout, save.arena, activeArenaSize)
+    : createMatchState(overrideLoadout ?? save.loadout, save.playerName, save.arena, activeArenaSize);
   phase = "battle";
   lockedTargetId = null;
   const startPlayer = sim.bots.find((b) => b.isPlayer);
@@ -1425,8 +1425,8 @@ function enterOnlineMatch(payload: {
   turntable.visible = false;
   activeModeLabel = payload.inviteCode;
   sim = payload.state;
-  if (sim.arenaId && sim.arenaId !== save.arena) {
-    switchArena(sim.arenaId);
+  if (sim.arenaId && (sim.arenaId !== save.arena || (sim.arenaSize && sim.arenaSize !== activeArenaSize))) {
+    switchArena(sim.arenaId, sim.arenaSize);
   }
   const mine = payload.assignments.find((a) => a.sessionId === network.sessionId);
   myBotId = mine?.botId ?? "player";
@@ -1501,7 +1501,8 @@ async function tryOnlineJoin(mode: "quick" | "private", code?: string): Promise<
       lobbyModeLabelEl.textContent =
         mode === "private" ? "PRIVATE ROOM • HUMANS ONLY" : "GLOBAL MATCHMAKING • HUMANS ONLY";
       const arenaMeta = ARENA_LIST.find((a) => a.id === (info.arenaId ?? save.arena));
-      lobbyArenaNameEl.textContent = arenaMeta?.name ?? "MUMBAI DOCKYARD";
+      const sizeLbl = (info.arenaSize ?? activeArenaSize).toUpperCase();
+      lobbyArenaNameEl.textContent = `${sizeLbl === "STANDARD" ? "LARGE" : sizeLbl} • ${arenaMeta?.name ?? "MUMBAI DOCKYARD"}`;
       lobbyCountEl.textContent = `${info.playerCount} / ${info.maxPlayers} PLAYERS`;
 
       const list = info.players ?? [];
@@ -1559,7 +1560,7 @@ async function tryOnlineJoin(mode: "quick" | "private", code?: string): Promise<
       lobbyModalEl.classList.add("hidden");
       showNetStatus("DISCONNECTED FROM MULTIPLAYER SERVER");
     },
-  }, save.arena);
+  }, save.arena, activeArenaSize);
   if (!ok) {
     // NEVER silently match with AI bots when the user requested real Multiplayer!
     netStatusEl.classList.add("hidden");

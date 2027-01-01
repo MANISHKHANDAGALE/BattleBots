@@ -1,6 +1,7 @@
 import { Client, type Room } from "colyseus.js";
 import type {
   ArenaId,
+  ArenaSize,
   BotInput,
   BotLoadout,
   DailyChallengeSpec,
@@ -24,6 +25,7 @@ export interface LobbyInfo {
   inviteCode: string;
   mode?: "quick" | "private";
   arenaId?: ArenaId;
+  arenaSize?: ArenaSize;
   playerCount: number;
   maxPlayers: number;
   players?: LobbyPlayerInfo[];
@@ -90,13 +92,14 @@ export class NetworkClient {
     loadout: BotLoadout,
     inviteCode: string | undefined,
     cb: OnlineCallbacks,
-    arenaId?: ArenaId
+    arenaId?: ArenaId,
+    arenaSize?: ArenaSize
   ): Promise<boolean> {
     this.disconnect();
     try {
       this.client = new Client(this.getWsUrl());
       const normalizedCode = mode === "private" ? (inviteCode || "JUG7").toUpperCase() : "";
-      const joinOpts = { mode, name, loadout, arenaId, inviteCode: normalizedCode };
+      const joinOpts = { mode, name, loadout, arenaId, arenaSize, inviteCode: normalizedCode };
       const room = await this.client.joinOrCreate("arena", joinOpts);
 
       this.room = room;
