@@ -629,6 +629,31 @@ body::after {
   color: var(--gold);
 }
 
+.ping-pill {
+  padding: 3px 8px;
+  margin-left: 4px;
+  border-left: 1px solid var(--border);
+  font-family: "Chakra Petch", sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+  color: #34d399;
+}
+.ping-pill.ping-warn { color: #fbbf24; }
+.ping-pill.ping-bad { color: #f87171; }
+
+.rematch-status {
+  margin-top: 8px;
+  font-family: "Chakra Petch", sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--gold);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Left compact combatant roster */
 #bot-cards {
   position: fixed;

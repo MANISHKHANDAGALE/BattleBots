@@ -17,6 +17,8 @@ import {
   SKIN_PRINTS,
   STRINGS,
   UPPER_LIST,
+  applyQuantizedSnapshot,
+  cloneSimForPrediction,
   computeCustomWeaponStats,
   computeStats,
   getArenaShape,
@@ -191,6 +193,9 @@ const statWeightEl = document.getElementById("stat-weight") as HTMLElement;
 
 const matchTimerEl = document.getElementById("match-timer")!;
 const aliveCountEl = document.getElementById("alive-count")!;
+const pingPillEl = document.getElementById("ping-pill")!;
+const rematchBtnEl = document.getElementById("rematch-btn") as HTMLButtonElement;
+const rematchStatusEl = document.getElementById("rematch-status")!;
 const botCardsEl = document.getElementById("bot-cards")!;
 const playerHpBar = document.getElementById("player-hp-bar") as HTMLElement;
 const playerHpNum = document.getElementById("player-hp-num")!;
@@ -391,6 +396,80 @@ const feedback = new FeedbackBus(scene, floatingLayer, sound);
 let phase: MatchPhase = "garage";
 let sim: SimulationState | null = null;
 let myBotId: string | null = null;
+let predSim: SimulationState | null = null;
+let predErrX = 0;
+let predErrZ = 0;
+const ZERO_BOT_INPUT: BotInput = {
+  moveX: 0,
+  moveZ: 0,
+  aimAngle: 0,
+  attack: false,
+  dash: false,
+  emp: false,
+  patch: false,
+  sideAction: false,
+  useItem: false,
+  overdrive: false,
+};
+
+function updatePingBadge(rttMs: number | null): void {
+  if (rttMs === null || !network.connected) {
+    pingPillEl.classList.add("hidden");
+    return;
+  }
+  pingPillEl.classList.remove("hidden", "ping-warn", "ping-bad");
+  pingPillEl.textContent = `${rttMs} ms`;
+  if (rttMs >= 150) pingPillEl.classList.add("ping-bad");
+  else if (rttMs >= 80) pingPillEl.classList.add("ping-warn");
+}
+
+function buildPredictionInputMap(state: SimulationState, localId: string, localInput: BotInput): Record<string, BotInput> {
+  const map: Record<string, BotInput> = {};
+  for (const b of state.bots) {
+    map[b.id] = b.id === localId ? localInput : ZERO_BOT_INPUT;
+  }
+  return map;
+}
+
+function reconcilePrediction(authState: SimulationState): void {
+  if (!myBotId || authState.phase !== "battle") {
+    predSim = null;
+    predErrX = 0;
+    predErrZ = 0;
+    return;
+  }
+  const authPlayer = authState.bots.find((b) => b.id === myBotId);
+  if (!authPlayer || !authPlayer.alive) {
+    predSim = null;
+    predErrX = 0;
+    predErrZ = 0;
+    return;
+  }
+  const rig = botRigs.get(myBotId);
+  const prevVisX = rig ? rig.root.position.x : authPlayer.x;
+  const prevVisZ = rig ? rig.root.position.z : authPlayer.z;
+
+  const next = cloneSimForPrediction(authState);
+  const pending = network.getPendingInputs();
+  const slice = pending.length > 12 ? pending.slice(-12) : pending;
+  const dummyEvents: FeedbackEvent[] = [];
+  for (const item of slice) {
+    stepSimulation(next, DEFAULT_REMOTE_CONFIG.fixedDt, buildPredictionInputMap(next, myBotId, item.input), dummyEvents, DEFAULT_REMOTE_CONFIG);
+  }
+  const predPlayer = next.bots.find((b) => b.id === myBotId);
+  if (predPlayer) {
+    const errX = prevVisX - predPlayer.x;
+    const errZ = prevVisZ - predPlayer.z;
+    if (Math.hypot(errX, errZ) < 2.2) {
+      predErrX = errX;
+      predErrZ = errZ;
+    } else {
+      predErrX = 0;
+      predErrZ = 0;
+    }
+  }
+  predSim = next;
+}
 const botRigs = new Map<string, BotRig>();
 const projMeshes = new Map<string, THREE.Mesh>();
 const projGeo = new THREE.CapsuleGeometry(0.16, 0.65, 4, 8).rotateX(Math.PI / 2);
@@ -1114,6 +1193,13 @@ function returnToMenu(): void {
   if (document.pointerLockElement === canvas) document.exitPointerLock?.();
   if (network.connected) network.disconnect();
   myBotId = null;
+  predSim = null;
+  predErrX = 0;
+  predErrZ = 0;
+  updatePingBadge(null);
+  rematchStatusEl.classList.add("hidden");
+  rematchBtnEl.disabled = false;
+  rematchBtnEl.textContent = "REMATCH";
   hideAllModals();
   clearMatchEntities();
   sim = null;
@@ -1148,6 +1234,9 @@ function showGameOver(state: SimulationState): void {
   lockRing.visible = false;
   hudUI.classList.add("hidden");
   gameoverUI.classList.remove("hidden");
+  rematchBtnEl.disabled = false;
+  rematchBtnEl.textContent = "REMATCH";
+  rematchStatusEl.classList.add("hidden");
 
   const player = state.bots.find((b) => b.isPlayer)!;
   const won = state.winnerId === player.id;
@@ -1465,6 +1554,13 @@ function enterOnlineMatch(payload: {
   turntable.visible = false;
   activeModeLabel = payload.inviteCode;
   sim = payload.state;
+  predSim = null;
+  predErrX = 0;
+  predErrZ = 0;
+  rematchBtnEl.disabled = false;
+  rematchBtnEl.textContent = "REMATCH";
+  rematchStatusEl.classList.add("hidden");
+  updatePingBadge(network.rttMs);
   if (sim.arenaId && (sim.arenaId !== save.arena || (sim.arenaSize && sim.arenaSize !== activeArenaSize))) {
     switchArena(sim.arenaId, sim.arenaSize);
   }
@@ -1581,22 +1677,55 @@ async function tryOnlineJoin(mode: "quick" | "private", code?: string): Promise<
       enterOnlineMatch(payload);
     },
     onSnapshot: (payload) => {
-      if (sim) {
+      if (!sim) return;
+      if (payload.delta) {
+        applyQuantizedSnapshot(sim, payload.delta);
+      } else if (payload.state) {
         sim = payload.state;
-        // Preserve local player identity across server snapshots!
-        if (myBotId) {
-          for (const b of sim.bots) b.isPlayer = b.id === myBotId;
-        }
-        for (const ev of payload.events) {
-          if (ev.type === "killFeed") {
-            pushKillFeed(ev.killer, ev.victim, ev.reason, ev.streak);
-          }
-        }
-        feedback.emit(payload.events);
       }
+      // Preserve local player identity across server snapshots!
+      if (myBotId) {
+        for (const b of sim.bots) b.isPlayer = b.id === myBotId;
+      }
+      reconcilePrediction(sim);
+      for (const ev of payload.events) {
+        if (ev.type === "killFeed") {
+          pushKillFeed(ev.killer, ev.victim, ev.reason, ev.streak);
+        }
+      }
+      feedback.emit(payload.events);
+    },
+    onPing: (rttMs) => updatePingBadge(rttMs),
+    onRematchState: (info) => {
+      if (info.total >= 2) {
+        rematchStatusEl.textContent = `REMATCH VOTES: ${info.votes} / ${info.total}`;
+        rematchStatusEl.classList.remove("hidden");
+      } else {
+        rematchStatusEl.textContent = "Waiting for opponent to remain in room...";
+        rematchStatusEl.classList.remove("hidden");
+      }
+      const iVoted = Boolean(network.sessionId && info.voters.includes(network.sessionId));
+      rematchBtnEl.disabled = iVoted;
+      rematchBtnEl.textContent = iVoted ? `WAITING (${info.votes}/${info.total})` : "REMATCH";
+    },
+    onPeerStatus: (info) => {
+      if (info.status === "reconnecting") {
+        showNetStatus(`${info.name} reconnecting (${info.graceSec ?? 15}s grace)...`);
+      } else if (info.status === "reconnected") {
+        showNetStatus(`${info.name} reconnected!`);
+        setTimeout(() => netStatusEl.classList.add("hidden"), 2000);
+      } else {
+        showNetStatus(`${info.name} left the match`);
+        setTimeout(() => netStatusEl.classList.add("hidden"), 2600);
+      }
+    },
+    onReconnecting: (attempt) => {
+      showNetStatus(`Connection lost — reconnecting (${attempt}/3)...`);
     },
     onDisconnect: () => {
       myBotId = null;
+      predSim = null;
+      updatePingBadge(null);
       lobbyModalEl.classList.add("hidden");
       showNetStatus("DISCONNECTED FROM MULTIPLAYER SERVER");
     },
@@ -1837,13 +1966,20 @@ function animate(now: number): void {
       // Spiral-of-death guard + slow-mo final KO scale
       accumulator = Math.min(0.1, accumulator + rawDt * feedback.slowMoScale);
       const step = DEFAULT_REMOTE_CONFIG.fixedDt;
-      const player = sim.bots.find((b) => b.isPlayer)!;
+      const player =
+        (network.connected && myBotId && predSim?.bots.find((b) => b.id === myBotId)) ||
+        sim.bots.find((b) => b.isPlayer)!;
       if (network.connected) {
-        // Throttle outgoing inputs to ~30 Hz (prevents WebSocket flooding & lag spikes!)
+        // Throttle outgoing inputs to ~30 Hz + advance local prediction for 0ms crispness!
         const pIn = readPlayerInput(player.x, player.z, player.angle, rawDt);
         if (now - lastNetSend >= 33) {
           lastNetSend = now;
           network.sendInput(pIn);
+          if (myBotId && sim.phase === "battle" && player.alive) {
+            if (!predSim) predSim = cloneSimForPrediction(sim);
+            const dummyEvents: FeedbackEvent[] = [];
+            stepSimulation(predSim, step, buildPredictionInputMap(predSim, myBotId, pIn), dummyEvents, DEFAULT_REMOTE_CONFIG);
+          }
         }
         accumulator = 0;
         if (sim.phase === "gameover" && phase !== "gameover") {
@@ -1869,19 +2005,41 @@ function animate(now: number): void {
       }
     }
 
+    const errDecay = Math.exp(-16 * rawDt);
+    predErrX *= errDecay;
+    predErrZ *= errDecay;
+
     for (const bot of sim.bots) {
       const rig = botRigs.get(bot.id);
       if (rig) {
         if (network.connected && bot.alive) {
-          // Smooth client-side position interpolation kills 20-30Hz snapshot stutter!
-          const prevX = rig.root.position.x;
-          const prevY = rig.root.position.y;
-          const prevZ = rig.root.position.z;
-          const smoothT = 1 - Math.exp(-18 * rawDt);
-          const nextX = prevX + (bot.x - prevX) * smoothT;
-          const nextY = prevY + (bot.y - prevY) * smoothT;
-          const nextZ = prevZ + (bot.z - prevZ) * smoothT;
-          syncBotRig(rig, { ...bot, x: nextX, y: nextY, z: nextZ }, elapsed);
+          const predBot = bot.id === myBotId ? predSim?.bots.find((b) => b.id === myBotId) : undefined;
+          if (predBot) {
+            syncBotRig(
+              rig,
+              {
+                ...bot,
+                x: predBot.x + predErrX,
+                y: predBot.y,
+                z: predBot.z + predErrZ,
+                vx: predBot.vx,
+                vz: predBot.vz,
+                angle: predBot.angle,
+                spinVel: predBot.spinVel,
+              },
+              elapsed
+            );
+          } else {
+            // Smooth client-side position interpolation kills 20-30Hz snapshot stutter!
+            const prevX = rig.root.position.x;
+            const prevY = rig.root.position.y;
+            const prevZ = rig.root.position.z;
+            const smoothT = 1 - Math.exp(-18 * rawDt);
+            const nextX = prevX + (bot.x - prevX) * smoothT;
+            const nextY = prevY + (bot.y - prevY) * smoothT;
+            const nextZ = prevZ + (bot.z - prevZ) * smoothT;
+            syncBotRig(rig, { ...bot, x: nextX, y: nextY, z: nextZ }, elapsed);
+          }
         } else {
           syncBotRig(rig, bot, elapsed);
         }
@@ -2086,7 +2244,9 @@ function animate(now: number): void {
       updateWorldHpBars(sim);
     }
 
-    const player = sim.bots.find((b) => b.isPlayer)!;
+    const player =
+      (network.connected && myBotId && predSim?.bots.find((b) => b.id === myBotId)) ||
+      sim.bots.find((b) => b.isPlayer)!;
     const playerSpeed = Math.hypot(player.vx, player.vz);
     document.body.classList.toggle("high-speed", phase === "battle" && (playerSpeed > 11.5 || player.overdriveTimer > 0));
     const targetFov = 46 + Math.min(8, playerSpeed * 0.34) + feedback.fovBoost;

@@ -7,11 +7,9 @@ import type {
   DailyChallengeSpec,
   FeedbackEvent,
   LeaderboardEntry,
+  QuantizedSnapshot,
   SimulationState,
 } from "@jugaad-wars/shared";
-
-const DEFAULT_WS_URL = "ws://localhost:2567";
-const DEFAULT_HTTP_URL = "http://localhost:2567";
 
 export interface LobbyPlayerInfo {
   sessionId: string;
@@ -31,6 +29,25 @@ export interface LobbyInfo {
   players?: LobbyPlayerInfo[];
 }
 
+export interface RematchStateInfo {
+  votes: number;
+  total: number;
+  voters: string[];
+}
+
+export interface PeerStatusInfo {
+  name: string;
+  status: "reconnecting" | "reconnected" | "left";
+  graceSec?: number;
+}
+
+export interface SnapshotPayload {
+  delta?: QuantizedSnapshot;
+  state?: SimulationState;
+  events: FeedbackEvent[];
+  lastAckedSeq: number;
+}
+
 export interface OnlineCallbacks {
   onLobby?: (info: LobbyInfo) => void;
   onMatchStart?: (payload: {
@@ -38,21 +55,31 @@ export interface OnlineCallbacks {
     state: SimulationState;
     assignments: Array<{ sessionId: string; botId: string }>;
   }) => void;
-  onSnapshot?: (payload: { state: SimulationState; events: FeedbackEvent[] }) => void;
+  onSnapshot?: (payload: SnapshotPayload) => void;
+  onPing?: (rttMs: number) => void;
+  onRematchState?: (info: RematchStateInfo) => void;
+  onPeerStatus?: (info: PeerStatusInfo) => void;
+  onReconnecting?: (attempt: number) => void;
   onDisconnect?: () => void;
 }
 
 /**
  * Live Colyseus multiplayer client connector + Daily Leaderboard REST client.
- * Gracefully returns null/empty when the local game server isn't running so
- * CrazyGames / offline play never errors out.
+ * - Supports quantized tuple snapshots + seq-tagged pending input buffer for prediction replay.
+ * - Lightweight 2s ping/pong RTT tracker, 15s-grace auto-reconnect, and online rematch voting.
  */
 export class NetworkClient {
   private client: Client | null = null;
   private room: Room | null = null;
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private intentionalLeave = false;
+  private reconnecting = false;
+  private lastToken: string | null = null;
   public inviteCode: string | null = null;
   public sessionId: string | null = null;
   public connected = false;
+  public rttMs: number | null = null;
+  public lastAckedSeq = 0;
   private nextInputSeq = 1;
   private pendingInputs: Array<{ seq: number; input: BotInput; ts: number }> = [];
 
@@ -86,6 +113,111 @@ export class NetworkClient {
     return `https://${host}`;
   }
 
+  private startPingLoop(): void {
+    this.stopPingLoop();
+    const sendPing = () => {
+      if (this.room && this.connected) {
+        this.room.send("ping", { t: performance.now() });
+      }
+    };
+    sendPing();
+    this.pingTimer = setInterval(sendPing, 2000);
+  }
+
+  private stopPingLoop(): void {
+    if (this.pingTimer) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
+  }
+
+  private attachRoomHandlers(room: Room, cb: OnlineCallbacks): void {
+    this.room = room;
+    this.sessionId = room.sessionId;
+    this.lastToken = room.reconnectionToken || this.lastToken;
+    this.connected = true;
+    this.startPingLoop();
+
+    room.onMessage("pong", (payload: { t?: number }) => {
+      if (typeof payload?.t !== "number") return;
+      const sample = Math.max(0, Math.round(performance.now() - payload.t));
+      this.rttMs = this.rttMs === null ? sample : Math.round(this.rttMs * 0.5 + sample * 0.5);
+      cb.onPing?.(this.rttMs);
+    });
+
+    room.onMessage("lobby", (info) => {
+      this.inviteCode = info.inviteCode;
+      cb.onLobby?.(info);
+    });
+
+    room.onMessage("match_start", (payload) => {
+      this.inviteCode = payload.inviteCode;
+      this.nextInputSeq = 1;
+      this.lastAckedSeq = 0;
+      this.pendingInputs.length = 0;
+      cb.onMatchStart?.(payload);
+    });
+
+    room.onMessage("snapshot", (payload) => {
+      const ack = typeof payload?.a === "number" ? payload.a : typeof payload?.lastAckedSeq === "number" ? payload.lastAckedSeq : 0;
+      if (ack > 0) this.ackInput(ack);
+      cb.onSnapshot?.({
+        delta: payload?.d,
+        state: payload?.state,
+        events: Array.isArray(payload?.e) ? payload.e : Array.isArray(payload?.events) ? payload.events : [],
+        lastAckedSeq: ack,
+      });
+    });
+
+    room.onMessage("rematch_state", (info: RematchStateInfo) => {
+      cb.onRematchState?.(info);
+    });
+
+    room.onMessage("peer_status", (info: PeerStatusInfo) => {
+      cb.onPeerStatus?.(info);
+    });
+
+    room.onLeave((code) => {
+      this.stopPingLoop();
+      this.connected = false;
+      this.room = null;
+      if (this.intentionalLeave || code === 1000 || !this.lastToken || !this.client || this.reconnecting) {
+        cb.onDisconnect?.();
+        return;
+      }
+      void this.tryReconnect(cb);
+    });
+  }
+
+  private async tryReconnect(cb: OnlineCallbacks): Promise<void> {
+    if (!this.client || !this.lastToken) {
+      cb.onDisconnect?.();
+      return;
+    }
+    this.reconnecting = true;
+    const delays = [800, 1800, 3000];
+    for (let i = 0; i < delays.length; i++) {
+      if (this.intentionalLeave) {
+        this.reconnecting = false;
+        return;
+      }
+      cb.onReconnecting?.(i + 1);
+      await new Promise((r) => setTimeout(r, delays[i]));
+      if (this.intentionalLeave || !this.client || !this.lastToken) break;
+      try {
+        const room = await this.client.reconnect(this.lastToken);
+        this.reconnecting = false;
+        this.attachRoomHandlers(room, cb);
+        return;
+      } catch {
+        // retry next backoff
+      }
+    }
+    this.reconnecting = false;
+    this.lastToken = null;
+    cb.onDisconnect?.();
+  }
+
   public async connectArena(
     mode: "quick" | "private",
     name: string,
@@ -96,37 +228,13 @@ export class NetworkClient {
     arenaSize?: ArenaSize
   ): Promise<boolean> {
     this.disconnect();
+    this.intentionalLeave = false;
     try {
       this.client = new Client(this.getWsUrl());
       const normalizedCode = mode === "private" ? (inviteCode || "JUG7").toUpperCase() : "";
       const joinOpts = { mode, name, loadout, arenaId, arenaSize, inviteCode: normalizedCode };
       const room = await this.client.joinOrCreate("arena", joinOpts);
-
-      this.room = room;
-      this.sessionId = room.sessionId;
-      this.connected = true;
-
-      room.onMessage("lobby", (info) => {
-        this.inviteCode = info.inviteCode;
-        cb.onLobby?.(info);
-      });
-      room.onMessage("match_start", (payload) => {
-        this.inviteCode = payload.inviteCode;
-        this.nextInputSeq = 1;
-        this.pendingInputs.length = 0;
-        cb.onMatchStart?.(payload);
-      });
-      room.onMessage("snapshot", (payload) => {
-        if (typeof payload?.lastAckedSeq === "number") {
-          this.ackInput(payload.lastAckedSeq);
-        }
-        cb.onSnapshot?.(payload);
-      });
-      room.onLeave(() => {
-        this.connected = false;
-        this.room = null;
-        cb.onDisconnect?.();
-      });
+      this.attachRoomHandlers(room, cb);
       return true;
     } catch {
       this.connected = false;
@@ -148,6 +256,7 @@ export class NetworkClient {
   }
 
   public ackInput(lastAckedSeq: number): void {
+    this.lastAckedSeq = Math.max(this.lastAckedSeq, lastAckedSeq);
     while (this.pendingInputs.length > 0 && this.pendingInputs[0].seq <= lastAckedSeq) {
       this.pendingInputs.shift();
     }
@@ -176,10 +285,16 @@ export class NetworkClient {
   }
 
   public disconnect(): void {
+    this.intentionalLeave = true;
+    this.reconnecting = false;
+    this.stopPingLoop();
     this.pendingInputs.length = 0;
     this.nextInputSeq = 1;
+    this.lastAckedSeq = 0;
+    this.rttMs = null;
+    this.lastToken = null;
     if (this.room) {
-      this.room.leave().catch(() => {});
+      this.room.leave(true).catch(() => {});
       this.room = null;
     }
     this.sessionId = null;
@@ -224,4 +339,3 @@ export class NetworkClient {
 }
 
 export const network = new NetworkClient();
-
