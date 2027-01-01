@@ -219,6 +219,15 @@ export function loadGlbPart(
     (gltf) => {
       pending.delete(url);
       const root = gltf.scene;
+      // Protect shared cached GLB geometries/materials from disposeObject3D()!
+      root.traverse((obj) => {
+        const m = obj as THREE.Mesh;
+        if (m.isMesh) {
+          if (m.geometry) m.geometry.userData.shared = true;
+          const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+          for (const mt of mats) if (mt) mt.userData.shared = true;
+        }
+      });
       glbCache.set(url, root);
       const cbs = waitingCallbacks.get(url) ?? [];
       waitingCallbacks.delete(url);

@@ -39,7 +39,7 @@ import {
   type SimulationState,
   type Vec2,
 } from "@jugaad-wars/shared";
-import { buildArena } from "./arenaBuilder.js";
+import { buildArena, disposeObject3D } from "./arenaBuilder.js";
 import { SoundEngine } from "./audio.js";
 import { buildBotRig, syncBotRig, type BotRig } from "./botBuilder.js";
 import { crazyGames } from "./crazygames.js";
@@ -393,7 +393,7 @@ let sim: SimulationState | null = null;
 let myBotId: string | null = null;
 const botRigs = new Map<string, BotRig>();
 const projMeshes = new Map<string, THREE.Mesh>();
-const projGeo = new THREE.SphereGeometry(0.32, 10, 10);
+const projGeo = new THREE.CapsuleGeometry(0.16, 0.65, 4, 8).rotateX(Math.PI / 2);
 
 let previewRig: BotRig = buildBotRig(save.loadout);
 previewRig.root.position.set(0, 0.22, 0);
@@ -712,6 +712,7 @@ function switchArena(nextArena: ArenaId, nextSize?: ArenaSize): void {
   save.arena = nextArena;
   if (nextSize) activeArenaSize = nextSize;
   scene.remove(arena.group);
+  disposeObject3D(arena.group);
   arena = buildArena(nextArena, activeArenaSize);
   scene.add(arena.group);
   applyArenaLightingMood(nextArena);
@@ -745,6 +746,7 @@ function attachStatHoverPreview(btn: HTMLButtonElement, patch: Partial<BotLoadou
 
 function rebuildPreview(): void {
   scene.remove(previewRig.root);
+  disposeObject3D(previewRig.root);
   previewRig = buildBotRig(save.loadout);
   previewRig.root.position.set(0, 0.22, 0);
   previewRig.root.visible = phase === "garage";
@@ -2027,11 +2029,24 @@ function animate(now: number): void {
     for (const p of sim.projectiles) {
       let mesh = projMeshes.get(p.id);
       if (!mesh) {
-        mesh = new THREE.Mesh(projGeo, new THREE.MeshBasicMaterial({ color: p.color }));
+        mesh = new THREE.Mesh(
+          projGeo,
+          new THREE.MeshBasicMaterial({
+            color: p.color,
+            blending: THREE.AdditiveBlending,
+            transparent: true,
+            opacity: 0.96,
+            toneMapped: false,
+          })
+        );
         scene.add(mesh);
         projMeshes.set(p.id, mesh);
       }
       mesh.position.set(p.x, p.y, p.z);
+      mesh.rotation.y = Math.atan2(p.vx, p.vz);
+      if (Math.random() < 0.35) {
+        feedback.spawnSmoke(p.x, p.y, p.z, p.color, 1, 0.14, 0.55);
+      }
     }
 
     arena.sync(sim.pads, sim.crane, elapsed, sim.pillars, sim.crates, sim.mines, sim.boostStrips);

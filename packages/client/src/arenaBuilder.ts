@@ -549,6 +549,44 @@ export interface ArenaRig {
  *   - Translucent polycarbonate corner blast shields (open ring-out gaps!)
  *   - Distant Indian skyline / desert mesa silhouette + festival overhead light cables
  */
+let SHARED_WALL_AO_TEX: THREE.CanvasTexture | null = null;
+function getWallAoTexture(): THREE.CanvasTexture {
+  if (SHARED_WALL_AO_TEX) return SHARED_WALL_AO_TEX;
+  const aoCanvas = document.createElement("canvas");
+  aoCanvas.width = 16;
+  aoCanvas.height = 64;
+  const aox = aoCanvas.getContext("2d")!;
+  const aog = aox.createLinearGradient(0, 0, 0, 64);
+  aog.addColorStop(0, "rgba(0,0,0,0)");
+  aog.addColorStop(0.5, "rgba(0,0,0,0.46)");
+  aog.addColorStop(1, "rgba(0,0,0,0)");
+  aox.fillStyle = aog;
+  aox.fillRect(0, 0, 16, 64);
+  SHARED_WALL_AO_TEX = new THREE.CanvasTexture(aoCanvas);
+  return SHARED_WALL_AO_TEX;
+}
+
+/** Recursively frees GPU geometries, materials & Reflector render targets on arena/bot swap. */
+export function disposeObject3D(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const anyObj = obj as unknown as {
+      geometry?: THREE.BufferGeometry;
+      material?: THREE.Material | THREE.Material[];
+      getRenderTarget?: () => THREE.WebGLRenderTarget;
+    };
+    if (anyObj.getRenderTarget) {
+      try { anyObj.getRenderTarget().dispose(); } catch { /* ignore */ }
+    }
+    if (anyObj.geometry && !anyObj.geometry.userData?.shared) {
+      anyObj.geometry.dispose();
+    }
+    const mats = Array.isArray(anyObj.material) ? anyObj.material : anyObj.material ? [anyObj.material] : [];
+    for (const m of mats) {
+      if (m && !m.userData?.shared) m.dispose();
+    }
+  });
+}
+
 export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: ArenaSize = "standard"): ArenaRig {
   const isThar = arenaId === "thar_scraplands";
   const group = new THREE.Group();
@@ -887,69 +925,78 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: Aren
   const glassH = arenaId === "hyderabad_neon" ? 2.6 : 2.1;
   const totalWallH = baseH + glassH;
 
-  // Soft wall-to-floor ambient occlusion gradient strip (blends perimeter walls seamlessly into every deck!)
-  const aoCanvas = document.createElement("canvas");
-  aoCanvas.width = 16;
-  aoCanvas.height = 64;
-  const aox = aoCanvas.getContext("2d")!;
-  const aog = aox.createLinearGradient(0, 0, 0, 64);
-  aog.addColorStop(0, "rgba(0,0,0,0)");
-  aog.addColorStop(0.5, "rgba(0,0,0,0.46)");
-  aog.addColorStop(1, "rgba(0,0,0,0)");
-  aox.fillStyle = aog;
-  aox.fillRect(0, 0, 16, 64);
+  // === INSTANCED PERIMETER WALLS, GLASS, NEON RAILS, POSTS & AO STRIPS (5 draw calls instead of ~220!) ===
   const wallAoMat = new THREE.MeshBasicMaterial({
-    map: new THREE.CanvasTexture(aoCanvas),
+    map: getWallAoTexture(),
     transparent: true,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     side: THREE.DoubleSide,
   });
+  const segCount = outlinePts.length;
+  const stride = segCount <= 12 ? 1 : Math.max(1, Math.floor(segCount / 16));
+  const postIndices: number[] = [];
+  for (let i = 0; i < segCount; i++) if (i % stride === 0) postIndices.push(i);
 
-  for (let i = 0; i < outlinePts.length; i++) {
+  const imBase = new THREE.InstancedMesh(new THREE.BoxGeometry(1, baseH, 0.36), wallBaseMat, segCount);
+  const imAo = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1.55), wallAoMat, segCount);
+  const imGlass = new THREE.InstancedMesh(new THREE.BoxGeometry(1, glassH, 0.08), wallGlassMat, segCount);
+  const imNeon = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.2, 0.28), wallNeonMat, segCount);
+  const imPost = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, totalWallH + 0.45, 0.42), frameMat, postIndices.length);
+  imBase.receiveShadow = true;
+
+  const wd = new THREE.Object3D();
+  let pCursor = 0;
+  for (let i = 0; i < segCount; i++) {
     const [x1, z1] = outlinePts[i];
-    const [x2, z2] = outlinePts[(i + 1) % outlinePts.length];
+    const [x2, z2] = outlinePts[(i + 1) % segCount];
     const dx = x2 - x1;
     const dz = z2 - z1;
-    const segLen = Math.hypot(dx, dz);
-    if (segLen < 0.05) continue;
+    const segLen = Math.max(0.05, Math.hypot(dx, dz));
     const mx = (x1 + x2) * 0.5;
     const mz = (z1 + z2) * 0.5;
     const ang = Math.atan2(dz, dx);
 
-    const bSeg = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.14, baseH, 0.36), wallBaseMat);
-    bSeg.position.set(mx, baseH * 0.5, mz);
-    bSeg.rotation.y = -ang;
-    bSeg.receiveShadow = true;
-    group.add(bSeg);
+    wd.rotation.order = "XYZ";
+    wd.position.set(mx, baseH * 0.5, mz);
+    wd.rotation.set(0, -ang, 0);
+    wd.scale.set(segLen + 0.14, 1, 1);
+    wd.updateMatrix();
+    imBase.setMatrixAt(i, wd.matrix);
 
-    const aoStrip = new THREE.Mesh(new THREE.PlaneGeometry(segLen + 0.25, 1.55), wallAoMat);
-    aoStrip.rotation.order = "YXZ";
-    aoStrip.rotation.y = -ang;
-    aoStrip.rotation.x = -Math.PI / 2;
-    aoStrip.position.set(mx, 0.02, mz);
-    group.add(aoStrip);
+    wd.rotation.order = "YXZ";
+    wd.position.set(mx, 0.02, mz);
+    wd.rotation.set(-Math.PI / 2, -ang, 0);
+    wd.scale.set(segLen + 0.25, 1, 1);
+    wd.updateMatrix();
+    imAo.setMatrixAt(i, wd.matrix);
 
-    const gSeg = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.06, glassH, 0.08), wallGlassMat);
-    gSeg.position.set(mx, baseH + glassH * 0.5, mz);
-    gSeg.rotation.y = -ang;
-    group.add(gSeg);
+    wd.rotation.order = "XYZ";
+    wd.position.set(mx, baseH + glassH * 0.5, mz);
+    wd.rotation.set(0, -ang, 0);
+    wd.scale.set(segLen + 0.06, 1, 1);
+    wd.updateMatrix();
+    imGlass.setMatrixAt(i, wd.matrix);
 
-    const nSeg = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.16, 0.2, 0.28), wallNeonMat);
-    nSeg.position.set(mx, totalWallH, mz);
-    nSeg.rotation.y = -ang;
-    group.add(nSeg);
+    wd.position.set(mx, totalWallH, mz);
+    wd.scale.set(segLen + 0.16, 1, 1);
+    wd.updateMatrix();
+    imNeon.setMatrixAt(i, wd.matrix);
 
-    // Place vertical stanchion posts on polygon corners or evenly along curved edges
-    const stride = outlinePts.length <= 12 ? 1 : Math.max(1, Math.floor(outlinePts.length / 16));
     if (i % stride === 0) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.42, totalWallH + 0.45, 0.42), frameMat);
-      post.position.set(x1, (totalWallH + 0.45) * 0.5, z1);
-      post.rotation.y = -ang;
-      group.add(post);
+      wd.position.set(x1, (totalWallH + 0.45) * 0.5, z1);
+      wd.scale.set(1, 1, 1);
+      wd.updateMatrix();
+      imPost.setMatrixAt(pCursor++, wd.matrix);
     }
   }
+  imBase.instanceMatrix.needsUpdate = true;
+  imAo.instanceMatrix.needsUpdate = true;
+  imGlass.instanceMatrix.needsUpdate = true;
+  imNeon.instanceMatrix.needsUpdate = true;
+  imPost.instanceMatrix.needsUpdate = true;
+  group.add(imBase, imAo, imGlass, imNeon, imPost);
 
   // === UNIQUE PER-ARENA OVERHEAD FRAMING RIG ===
   const jumboMat = new THREE.MeshBasicMaterial({ map: bannerTex, side: THREE.DoubleSide });

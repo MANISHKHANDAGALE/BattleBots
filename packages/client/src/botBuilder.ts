@@ -618,6 +618,59 @@ export interface BotRig {
  * Upgraded procedural Blender-free 3-slot modular bot builder (`BODY` + `FRONT` + `UPPER`)
  * with rich industrial detailing AND real 3D-extruded BYOW (Bring Your Own Weapon) support!
  */
+let SHARED_CONTACT_SHADOW_TEX: THREE.CanvasTexture | null = null;
+let SHARED_CONTACT_SHADOW_GEO: THREE.PlaneGeometry | null = null;
+let SHARED_PLUME_TEX: THREE.CanvasTexture | null = null;
+let SHARED_PLUME_GEO: THREE.PlaneGeometry | null = null;
+
+function getContactShadowResources(): { geo: THREE.PlaneGeometry; tex: THREE.CanvasTexture } {
+  if (!SHARED_CONTACT_SHADOW_TEX) {
+    const c = document.createElement("canvas");
+    c.width = 64; c.height = 64;
+    const sctx = c.getContext("2d")!;
+    const sg = sctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+    sg.addColorStop(0, "rgba(0,0,0,0.48)");
+    sg.addColorStop(0.55, "rgba(0,0,0,0.22)");
+    sg.addColorStop(1, "rgba(0,0,0,0)");
+    sctx.fillStyle = sg;
+    sctx.fillRect(0, 0, 64, 64);
+    SHARED_CONTACT_SHADOW_TEX = new THREE.CanvasTexture(c);
+  }
+  if (!SHARED_CONTACT_SHADOW_GEO) {
+    SHARED_CONTACT_SHADOW_GEO = new THREE.PlaneGeometry(2.55, 2.55);
+    SHARED_CONTACT_SHADOW_GEO.userData.shared = true;
+  }
+  return { geo: SHARED_CONTACT_SHADOW_GEO, tex: SHARED_CONTACT_SHADOW_TEX };
+}
+
+function getPlumeResources(): { geo: THREE.PlaneGeometry; tex: THREE.CanvasTexture } {
+  if (!SHARED_PLUME_TEX) {
+    const pCanvas = document.createElement("canvas");
+    pCanvas.width = 128; pCanvas.height = 64;
+    const pctx = pCanvas.getContext("2d")!;
+    const pg = pctx.createLinearGradient(0, 32, 128, 32);
+    pg.addColorStop(0, "rgba(255,255,255,1.0)");
+    pg.addColorStop(0.28, "rgba(56,217,245,0.85)");
+    pg.addColorStop(0.72, "rgba(0,180,255,0.35)");
+    pg.addColorStop(1, "rgba(0,180,255,0.0)");
+    pctx.fillStyle = pg;
+    pctx.fillRect(0, 0, 128, 64);
+    const pMask = pctx.createRadialGradient(22, 32, 4, 52, 32, 62);
+    pMask.addColorStop(0, "rgba(255,255,255,1)");
+    pMask.addColorStop(1, "rgba(255,255,255,0)");
+    pctx.globalCompositeOperation = "destination-in";
+    pctx.fillStyle = pMask;
+    pctx.fillRect(0, 0, 128, 64);
+    SHARED_PLUME_TEX = new THREE.CanvasTexture(pCanvas);
+  }
+  if (!SHARED_PLUME_GEO) {
+    SHARED_PLUME_GEO = new THREE.PlaneGeometry(1.15, 0.44);
+    SHARED_PLUME_GEO.translate(-0.575, 0, 0);
+    SHARED_PLUME_GEO.userData.shared = true;
+  }
+  return { geo: SHARED_PLUME_GEO, tex: SHARED_PLUME_TEX };
+}
+
 export function buildBotRig(loadout: BotLoadout): BotRig {
   const livery = GARAGE_LIVERIES[loadout.garage];
   const root = new THREE.Group();
@@ -627,21 +680,12 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
   bodyGroup.add(sideGroup, backGroup);
   root.add(bodyGroup);
 
-  // Soft radial contact-shadow disc under every bot for crisp grounding on bright decks!
-  const cShadow = document.createElement("canvas");
-  cShadow.width = 64;
-  cShadow.height = 64;
-  const sctx = cShadow.getContext("2d")!;
-  const sg = sctx.createRadialGradient(32, 32, 4, 32, 32, 30);
-  sg.addColorStop(0, "rgba(0,0,0,0.48)");
-  sg.addColorStop(0.55, "rgba(0,0,0,0.22)");
-  sg.addColorStop(1, "rgba(0,0,0,0)");
-  sctx.fillStyle = sg;
-  sctx.fillRect(0, 0, 64, 64);
+  // Singleton radial contact-shadow disc (zero duplicate GPU textures per bot!)
+  const cs = getContactShadowResources();
   const contactDisc = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.55, 2.55),
+    cs.geo,
     new THREE.MeshBasicMaterial({
-      map: new THREE.CanvasTexture(cShadow),
+      map: cs.tex,
       transparent: true,
       depthWrite: false,
       polygonOffset: true,
@@ -1858,28 +1902,11 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
         hideOldSideBack();
         glbBack.scale.setScalar(1.06);
         backGroup.add(glbBack);
-        // Soft radial gradient plasma afterburner plumes for Bloodshot nitro_thrusters (zero hard cone edges!)
+        // Singleton soft radial plasma afterburner plumes for Bloodshot nitro_thrusters!
         if (loadout.back === "nitro_thrusters") {
-          const pCanvas = document.createElement("canvas");
-          pCanvas.width = 128;
-          pCanvas.height = 64;
-          const pctx = pCanvas.getContext("2d")!;
-          const pg = pctx.createLinearGradient(0, 32, 128, 32);
-          pg.addColorStop(0, "rgba(255,255,255,1.0)");
-          pg.addColorStop(0.28, "rgba(56,217,245,0.85)");
-          pg.addColorStop(0.72, "rgba(0,180,255,0.35)");
-          pg.addColorStop(1, "rgba(0,180,255,0.0)");
-          pctx.fillStyle = pg;
-          pctx.fillRect(0, 0, 128, 64);
-          const pMask = pctx.createRadialGradient(22, 32, 4, 52, 32, 62);
-          pMask.addColorStop(0, "rgba(255,255,255,1)");
-          pMask.addColorStop(1, "rgba(255,255,255,0)");
-          pctx.globalCompositeOperation = "destination-in";
-          pctx.fillStyle = pMask;
-          pctx.fillRect(0, 0, 128, 64);
-          const plumeTex = new THREE.CanvasTexture(pCanvas);
+          const pr = getPlumeResources();
           const coreMat = new THREE.MeshBasicMaterial({
-            map: plumeTex,
+            map: pr.tex,
             transparent: true,
             opacity: 0.92,
             blending: THREE.AdditiveBlending,
@@ -1887,12 +1914,10 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
             side: THREE.DoubleSide,
             toneMapped: false,
           });
-          const pGeo = new THREE.PlaneGeometry(1.15, 0.44);
-          pGeo.translate(-0.575, 0, 0); // anchor root flush at exhaust nozzle, stretching along -X!
           for (const zOff of [-0.42, 0.42]) {
-            const pGroup = new THREE.Mesh(pGeo, coreMat);
+            const pGroup = new THREE.Mesh(pr.geo, coreMat);
             pGroup.position.set(-1.12, 0.44, zOff);
-            const cross = new THREE.Mesh(pGeo, coreMat);
+            const cross = new THREE.Mesh(pr.geo, coreMat);
             cross.rotation.x = Math.PI / 2;
             pGroup.add(cross);
             backGroup.add(pGroup);
