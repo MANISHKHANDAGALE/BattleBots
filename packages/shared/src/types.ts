@@ -8,6 +8,7 @@ export type BodyId =
   | "gajraj"
   | "mayura"
   | "toofan"
+  | "indra"
   | "bijli"
   | "kabadi"
   | "garuda"
@@ -34,7 +35,8 @@ export type FrontId =
   | "twin_blasters"
   | "harpoon_spear"
   | "flame_plow"
-  | "shock_cannon";
+  | "shock_cannon"
+  | "chumbak_maw";
 export type UpperId =
   | "aari_saw"
   | "hathoda_hammer"
@@ -46,7 +48,8 @@ export type UpperId =
   | "railgun_lance"
   | "plasma_repeater"
   | "acid_lobber"
-  | "shrapnel_shotgun";
+  | "shrapnel_shotgun"
+  | "charkha_flail";
 
 export type MatchPhase = "garage" | "launch" | "battle" | "gameover";
 export type KoReason = "drain" | "ring_out" | "burst";
@@ -63,7 +66,7 @@ export type SideId =
   | "grappler_hook"
   | "flame_jets"
   | "buzz_saws";
-export type BackId = "none" | "nitro_thrusters" | "tail_spike" | "reactive_shield";
+export type BackId = "none" | "nitro_thrusters" | "tail_spike" | "reactive_shield" | "mine_layer" | "cryo_vent";
 
 export interface BotLoadout {
   presetId?: string; // When set, renders the dedicated unique 3D GLB from /assets/models/bots/<presetId>.glb
@@ -140,6 +143,8 @@ export interface BotState {
   vz: number;
   angle: number;
   spinVel?: number;
+  dashMineCd?: number;
+  cryoSlowTimer?: number;
   radius: number;
   hp: number;
   maxHp: number;

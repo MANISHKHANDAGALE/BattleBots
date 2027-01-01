@@ -131,6 +131,19 @@ export const BODY_PARTS: Record<BodyId, PartDef<BodyId>> = {
     cooldown: 0,
     archetypeHint: "jugaad",
   },
+  indra: {
+    id: "indra",
+    name: "Indra Heavy",
+    tagline: "Thunder-ram armored juggernaut",
+    cost: 0,
+    hpBonus: 148,
+    speedBonus: 10.6,
+    massBonus: 1.38,
+    knockbackBonus: 1.34,
+    damageBonus: 1.16,
+    cooldown: 0,
+    archetypeHint: "deewar",
+  },
   gizmo: {
     id: "gizmo",
     name: "Gizmo Pro CAD",
@@ -291,6 +304,18 @@ export const FRONT_PARTS: Record<FrontId, PartDef<FrontId>> = {
     cooldown: 0.62,
     archetypeHint: "tikau",
   },
+  chumbak_maw: {
+    id: "chumbak_maw",
+    name: "Chumbak Maw",
+    tagline: "MID: Magnet-pulls foes into melee!",
+    hpBonus: 10,
+    speedBonus: 0.4,
+    massBonus: 0.12,
+    knockbackBonus: 1.0,
+    damageBonus: 1.04,
+    cooldown: 0.68,
+    archetypeHint: "tikau",
+  },
 };
 
 export const UPPER_PARTS: Record<UpperId, PartDef<UpperId>> = {
@@ -426,6 +451,18 @@ export const UPPER_PARTS: Record<UpperId, PartDef<UpperId>> = {
     cooldown: 0.88,
     archetypeHint: "hamla",
   },
+  charkha_flail: {
+    id: "charkha_flail",
+    name: "Charkha Flail",
+    tagline: "Twin expanding wrecking chains!",
+    hpBonus: 8,
+    speedBonus: 0.1,
+    massBonus: 0.14,
+    knockbackBonus: 1.42,
+    damageBonus: 1.16,
+    cooldown: 0.86,
+    archetypeHint: "hamla",
+  },
 };
 
 export const GARAGE_LIVERIES: Record<GarageId, GarageLivery> = {
@@ -498,11 +535,13 @@ export const SIDE_PARTS: Array<{
   { id: "buzz_saws", name: "Mini Buzzsaws", tagline: "[F] Shred dash lunge + 5.4m slice", hpBonus: 6, speedBonus: -0.1 },
 ];
 
-export const BACK_PARTS: Array<{ id: "none" | "nitro_thrusters" | "tail_spike" | "reactive_shield"; name: string; tagline: string; hpBonus: number; speedBonus: number }> = [
+export const BACK_PARTS: Array<{ id: "none" | "nitro_thrusters" | "tail_spike" | "reactive_shield" | "mine_layer" | "cryo_vent"; name: string; tagline: string; hpBonus: number; speedBonus: number }> = [
   { id: "none", name: "Stock Rear", tagline: "Clean rear profile", hpBonus: 0, speedBonus: 0.3 },
   { id: "nitro_thrusters", name: "Nitro Thrusters", tagline: "+Speed & stronger dash!", hpBonus: 0, speedBonus: 1.2 },
   { id: "tail_spike", name: "Tail Spike", tagline: "Punishes rear flankers", hpBonus: 10, speedBonus: 0.1 },
   { id: "reactive_shield", name: "Reactive Shield", tagline: "+24 HP rear armor", hpBonus: 24, speedBonus: -0.4 },
+  { id: "mine_layer", name: "Mine Layer", tagline: "Drops mini-mine on Dash (5s CD)", hpBonus: 6, speedBonus: 0.1 },
+  { id: "cryo_vent", name: "Cryo Vent", tagline: "Frost trail slows pursuers -24%", hpBonus: 4, speedBonus: 0.4 },
 ];
 
 export const BODY_LIST = Object.values(BODY_PARTS);

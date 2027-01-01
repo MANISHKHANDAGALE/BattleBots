@@ -981,7 +981,25 @@ export function stepSimulation(
     const speedMult =
       (bot.overclockTimer > 0 ? 1.28 : 1) *
       (bot.overdriveTimer > 0 ? 1.25 : 1) *
-      (bot.clutchActive ? 1.12 : 1);
+      (bot.clutchActive ? 1.12 : 1) *
+      ((bot.cryoSlowTimer ?? 0) > 0 ? 0.76 : 1);
+    if ((bot.cryoSlowTimer ?? 0) > 0) bot.cryoSlowTimer = Math.max(0, (bot.cryoSlowTimer ?? 0) - dt);
+    if ((bot.dashMineCd ?? 0) > 0) bot.dashMineCd = Math.max(0, (bot.dashMineCd ?? 0) - dt);
+
+    // Passive Cryo Vent frost trail slows pursuing enemies directly behind!
+    if (bot.loadout.back === "cryo_vent") {
+      const rx = -Math.cos(bot.angle);
+      const rz = -Math.sin(bot.angle);
+      for (const other of state.bots) {
+        if (!other.alive || other.id === bot.id) continue;
+        const dx = other.x - bot.x;
+        const dz = other.z - bot.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.6 && d < 5.0 && (dx * rx + dz * rz) / d > 0.45) {
+          other.cryoSlowTimer = Math.max(other.cryoSlowTimer ?? 0, 0.45);
+        }
+      }
+    }
 
     if (bot.stunTimer <= 0) {
       bot.vx += input.moveX * bot.stats.accel * speedMult * dt;
@@ -1011,6 +1029,20 @@ export function stepSimulation(
         events.push({ type: "sparks", x: bot.x, y: 0.4, z: bot.z, color: "#72efdd", count: 10, speed: 5.5 });
         events.push({ type: "ringWave", x: bot.x, z: bot.z, color: "#72efdd", maxRadius: 2.0 });
         events.push({ type: "soundEvent", cue: "dash" });
+        // Mine Layer BACK module: drops a live mini-mine behind you on dash!
+        if (bot.loadout.back === "mine_layer" && (bot.dashMineCd ?? 0) <= 0) {
+          bot.dashMineCd = 5.0;
+          state.mines.push({
+            id: allocMineId(state),
+            ownerId: bot.id,
+            x: bot.x - (dx / dlen) * (bot.radius + 0.9),
+            z: bot.z - (dz / dlen) * (bot.radius + 0.9),
+            radius: 1.15,
+            life: 11,
+            armTimer: 0.65,
+          });
+          events.push({ type: "floatingText", x: bot.x, y: 2.0, z: bot.z, text: "MINE DROP!", color: "#ff5a36", scale: 1.0 });
+        }
       }
 
       // EMP Pulse (Q)
@@ -1257,6 +1289,22 @@ export function stepSimulation(
               knockback: 3.8,
               color: "#38d9f5",
             });
+          }
+        } else if (fId === "chumbak_maw") {
+          // Electro-magnet pull cone: yanks rivals up to 9.5m straight into your UPPER melee weapon!
+          events.push({ type: "ringWave", x: bot.x + dirX * 2.2, z: bot.z + dirZ * 2.2, color: "#38d9f5", maxRadius: 3.4 });
+          for (const other of state.bots) {
+            if (!other.alive || other.id === bot.id) continue;
+            const dx = other.x - bot.x;
+            const dz = other.z - bot.z;
+            const d = Math.hypot(dx, dz);
+            if (d > 1.8 && d < 9.5 && (dx * dirX + dz * dirZ) / d > 0.55) {
+              const pull = 12.5 / Math.max(0.85, other.stats.mass);
+              other.vx -= (dx / d) * pull;
+              other.vz -= (dz / d) * pull;
+              events.push({ type: "sparks", x: other.x, y: 0.65, z: other.z, color: "#38d9f5", count: 8, speed: 5 });
+              events.push({ type: "floatingText", x: other.x, y: 2.0, z: other.z, text: "MAGNET PULL!", color: "#38d9f5", scale: 1.05 });
+            }
           }
         } else if (fId === "harpoon_spear") {
           state.projectiles.push({

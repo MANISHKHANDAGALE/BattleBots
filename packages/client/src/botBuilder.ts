@@ -622,6 +622,9 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
   const livery = GARAGE_LIVERIES[loadout.garage];
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
+  const sideGroup = new THREE.Group();
+  const backGroup = new THREE.Group();
+  bodyGroup.add(sideGroup, backGroup);
   root.add(bodyGroup);
 
   // Soft radial contact-shadow disc under every bot for crisp grounding on bright decks!
@@ -1188,6 +1191,22 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     );
     ring.position.set(1.42, 0.48, 0);
     frontGroup.add(dish, ring);
+  } else if (loadout.front === "chumbak_maw") {
+    // Horseshoe electro-magnet jaws with glowing cyan flux coil!
+    const yoke = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.3, 1.38, 2, 0.06), darkMetal);
+    yoke.position.set(1.06, 0.34, 0);
+    frontGroup.add(yoke);
+    const fluxMat = new THREE.MeshBasicMaterial({ color: 0x38d9f5, toneMapped: false });
+    for (const zOff of [-0.52, 0.52]) {
+      const arm = new THREE.Mesh(new RoundedBoxGeometry(0.76, 0.28, 0.24, 2, 0.05), chromeMat);
+      arm.position.set(1.38, 0.34, zOff);
+      const tip = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.32, 0.28), fluxMat);
+      tip.position.set(1.74, 0.34, zOff);
+      frontGroup.add(arm, tip);
+    }
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.032, 6, 16, Math.PI).rotateY(Math.PI / 2), fluxMat);
+    arc.position.set(1.56, 0.34, 0);
+    frontGroup.add(arc);
   } else if (loadout.front === "spike_forks") {
     // Heavy bolted yoke beam tying both chrome lances into the chassis
     const yoke = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 1.38), darkMetal);
@@ -1444,6 +1463,25 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     const rShield = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.68, 1.56, 2, 0.06), trimMat);
     rShield.position.set(-1.02, 0.52, 0);
     bodyGroup.add(rShield);
+  } else if (loadout.back === "mine_layer") {
+    // Armored rear drop-chute housing + blinking red armed pod
+    const chute = new THREE.Mesh(new RoundedBoxGeometry(0.56, 0.44, 0.96, 2, 0.06), darkMetal);
+    chute.position.set(-1.08, 0.42, 0);
+    const latch = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.82), trimMat);
+    latch.position.set(-1.36, 0.28, 0);
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 10), new THREE.MeshBasicMaterial({ color: 0xff3b30, toneMapped: false }));
+    beacon.position.set(-1.12, 0.68, 0);
+    backGroup.add(chute, latch, beacon);
+  } else if (loadout.back === "cryo_vent") {
+    // Twin liquid-nitrogen frost canisters + glowing ice manifolds
+    const iceMat = new THREE.MeshBasicMaterial({ color: 0x7ce8ff, toneMapped: false });
+    for (const zOff of [-0.42, 0.42]) {
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.72, 12).rotateZ(Math.PI / 2), chromeMat);
+      tank.position.set(-1.08, 0.46, zOff);
+      const nozzle = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.3, 10).rotateZ(Math.PI / 2), iceMat);
+      nozzle.position.set(-1.46, 0.46, zOff);
+      backGroup.add(tank, nozzle);
+    }
   }
 
   const backEndIdx = bodyGroup.children.length;
@@ -1451,6 +1489,23 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     const spec = loadout.customWeapon ?? getPresetWeapon("trishul");
     const customMesh = buildExtrudedByowMesh(spec);
     upperGroup.add(customMesh);
+  } else if (loadout.upper === "charkha_flail") {
+    // Twin spinning wrecking balls mounted on extended steel chains!
+    const pivot = new THREE.Group();
+    pivot.position.set(0.06, 0.28, 0);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.24, 12), darkMetal);
+    pivot.add(hub);
+    for (const side of [-1, 1]) {
+      const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.38, 8).rotateX(Math.PI / 2), chromeMat);
+      chain.position.set(0, 0.04, side * 0.72);
+      const ball = new THREE.Mesh(new THREE.DodecahedronGeometry(0.3, 0), trimMat);
+      ball.position.set(0, 0.04, side * 1.44);
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.32, 6).rotateX(side * Math.PI / 2), chromeMat);
+      spike.position.set(0, 0.04, side * 1.72);
+      pivot.add(chain, ball, spike);
+    }
+    upperGroup.add(pivot);
+    spinnerMesh = pivot;
   } else if (loadout.upper === "chakri_bar") {
     const bar = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.14, 0.34), chromeMat);
     bar.position.set(0.18, 0.22, 0);
@@ -1631,10 +1686,6 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
   addOutline(crateMesh, 1.05);
   root.add(crateMesh);
 
-  const sideGroup = new THREE.Group();
-  const backGroup = new THREE.Group();
-  bodyGroup.add(sideGroup, backGroup);
-
   const rig: BotRig = {
     root,
     bodyGroup,
@@ -1758,11 +1809,14 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     // so the old boxy bot NEVER flashes for a split second while Bloodshot GLBs load!
     const frontIdx = bodyGroup.children.indexOf(frontGroup);
     const oldSideBack = bodyGroup.children.slice(sideStartIdx, backEndIdx);
+    // Keep newly mounted backGroup/sideGroup attachments visible!
     for (let i = 0; i < frontIdx; i++) {
       const c = bodyGroup.children[i];
-      if (c) c.visible = false;
+      if (c && c !== sideGroup && c !== backGroup) c.visible = false;
     }
-    for (const m of oldSideBack) m.visible = false;
+    for (const m of oldSideBack) {
+      if (m !== sideGroup && m !== backGroup) m.visible = false;
+    }
     frontGroup.position.set(-0.22, 0.02, 0);
     upperGroup.position.set(-0.04, 0.50, 0);
 

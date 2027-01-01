@@ -787,13 +787,14 @@ function renderGarageOptions(): void {
 
   bodyOptionsEl.innerHTML = "";
   // Only show clean Bloodshot modular chassis in the Garage (hide old legacy un-revamped hulls!)
-  const CLEAN_BLOODSHOT_BODIES = new Set<string>(["lohar", "baagh", "gajraj", "mayura", "toofan"]);
+  const CLEAN_BLOODSHOT_BODIES = new Set<string>(["lohar", "baagh", "gajraj", "mayura", "toofan", "indra"]);
   const BODY_PREVIEW_IMG: Record<string, string> = {
     lohar: "./assets/previews/heroes/lohar.png",
     baagh: "./assets/previews/robowars/baagh.png",
     gajraj: "./assets/previews/heroes/gajraj.png",
     mayura: "./assets/previews/heroes/mayura.png",
     toofan: "./assets/previews/heroes/toofan.png",
+    indra: "./assets/previews/heroes/indra.png",
   };
   for (const part of BODY_LIST) {
     if (!CLEAN_BLOODSHOT_BODIES.has(part.id)) continue;
@@ -827,13 +828,13 @@ function renderGarageOptions(): void {
   frontOptionsEl.innerHTML = "";
   const CLEAN_BLOODSHOT_FRONTS = new Set<string>([
     "phatak_wedge", "chakki_drum", "kawach_shield", "tala_flipper",
-    "daant_crusher", "tesla_ram", "spike_forks", "twin_blasters", "flame_plow",
+    "daant_crusher", "tesla_ram", "spike_forks", "twin_blasters", "flame_plow", "chumbak_maw",
   ]);
   const RANGE_TAG: Record<string, string> = {
     phatak_wedge: "MELEE", chakki_drum: "MELEE", kawach_shield: "MELEE",
     tala_flipper: "MELEE", daant_crusher: "MELEE", spike_forks: "MELEE",
-    tesla_ram: "MID", flame_plow: "MID", twin_blasters: "LONG",
-    aari_saw: "MELEE", hathoda_hammer: "MELEE", chakri_bar: "MELEE",
+    tesla_ram: "MID", flame_plow: "MID", chumbak_maw: "MID", twin_blasters: "LONG",
+    aari_saw: "MELEE", hathoda_hammer: "MELEE", chakri_bar: "MELEE", charkha_flail: "MELEE",
     vajra_mortar: "LONG", railgun_lance: "LONG", byow_custom: "CUSTOM",
   };
   for (const part of FRONT_LIST) {
@@ -856,7 +857,7 @@ function renderGarageOptions(): void {
 
   upperOptionsEl.innerHTML = "";
   const CLEAN_BLOODSHOT_UPPERS = new Set<string>([
-    "aari_saw", "hathoda_hammer", "chakri_bar", "vajra_mortar", "railgun_lance", "byow_custom",
+    "aari_saw", "hathoda_hammer", "chakri_bar", "charkha_flail", "vajra_mortar", "railgun_lance", "byow_custom",
   ]);
   for (const part of UPPER_LIST) {
     if (!CLEAN_BLOODSHOT_UPPERS.has(part.id)) continue;
@@ -1874,6 +1875,11 @@ function animate(now: number): void {
           const sx = bot.x - Math.sin(bot.angle) * 0.88 * sideSign;
           const sz = bot.z + Math.cos(bot.angle) * 0.88 * sideSign;
           feedback.weaponFx.spawnFlameCone(sx, bot.y + 0.30, sz, bot.angle + sideSign * (Math.PI / 2), 0xff7a18, 1.9, 0.2);
+        }
+        if (bot.loadout.back === "cryo_vent" && Math.random() < 0.28) {
+          const rx = bot.x - Math.cos(bot.angle) * 1.25;
+          const rz = bot.z - Math.sin(bot.angle) * 1.25;
+          feedback.weaponFx.spawnFlameCone(rx, bot.y + 0.36, rz, bot.angle + Math.PI, 0x7ce8ff, 2.1, 0.26);
         }
         // Live curved swing arc ribbon + Railgun beam + Flame Plow cone on active weapon strike!
         if (bot.attackAnimTimer > 0.22) {
