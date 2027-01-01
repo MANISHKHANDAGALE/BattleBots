@@ -1484,8 +1484,8 @@ body.dmg-flash::before {
 }
 
 /* 2. Fix Garage BODY Cards (side-by-side thumbnail + crisp text hierarchy) */
-#body-options {
-  grid-template-columns: 1fr !important;
+#garage-ui #body-options {
+  grid-template-columns: 1fr;
   gap: 6px;
 }
 .opt-body-card {
@@ -2149,14 +2149,14 @@ body .tut-card {
     padding: 52px 12px 18px;
     gap: 10px;
   }
-  .garage-left,
-  .garage-right {
-    width: 100% !important;
-    max-width: 100% !important;
+  body .garage-left,
+  body .garage-right {
+    width: 100%;
+    max-width: 100%;
   }
-  .byow-card,
-  .wide-card {
-    width: min(94vw, 520px) !important;
+  body .byow-card,
+  body .wide-card {
+    width: min(94vw, 520px);
     max-height: 86vh;
     overflow-y: auto;
   }
@@ -2186,11 +2186,11 @@ body .tut-card {
     position: relative;
     width: 196px;
     height: 176px;
-    display: block !important;
+    display: block;
   }
-  #touch-actions button {
+  body #touch-actions button {
     position: absolute;
-    border-radius: 50% !important;
+    border-radius: 50%;
     width: 48px;
     height: 48px;
     padding: 0;
@@ -2213,8 +2213,8 @@ body .tut-card {
   #touch-actions #t-atk {
     right: 4px;
     bottom: 6px;
-    width: 72px !important;
-    height: 72px !important;
+    width: 72px;
+    height: 72px;
     font-size: 13px;
     box-shadow: 0 8px 24px rgba(255, 122, 24, 0.42);
   }
@@ -2233,27 +2233,27 @@ body .tut-card {
 }
 
 /* === CUSTOMIZABLE TOUCH LAYOUT & DRAG EDITOR OVERLAY === */
-body.touch-edit-mode #touch-controls {
-  display: block !important;
-  pointer-events: auto !important;
-  z-index: 95 !important;
+html body.touch-edit-mode #touch-controls {
+  display: block;
+  pointer-events: auto;
+  z-index: 95;
 }
-#touch-controls.custom-layout-active #touch-actions {
-  position: static !important;
-  width: 0 !important;
-  height: 0 !important;
+html body #touch-controls.custom-layout-active #touch-actions {
+  position: static;
+  width: 0;
+  height: 0;
 }
-#touch-controls.custom-layout-active #joystick-zone,
-#touch-controls.custom-layout-active #touch-actions button {
-  position: fixed !important;
+html body #touch-controls.custom-layout-active #joystick-zone,
+html body #touch-controls.custom-layout-active #touch-actions button {
+  position: fixed;
   right: auto;
   bottom: auto;
   z-index: 96;
 }
-.tc-editing-selected {
-  outline: 2px dashed #ffb24d !important;
+html body .tc-editing-selected {
+  outline: 2px dashed #ffb24d;
   outline-offset: 4px;
-  box-shadow: 0 0 22px rgba(255, 178, 77, 0.55) !important;
+  box-shadow: 0 0 22px rgba(255, 178, 77, 0.55);
 }
 #touch-editor-overlay {
   position: fixed;
@@ -2339,9 +2339,9 @@ body.touch-edit-mode #touch-controls {
 }
 
 /* === PAINT 2.0: 11 SKINS, SURFACE PRINTS & PBR MATERIAL FINISHES === */
-.swatch-row {
-  display: grid !important;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+#garage-ui .swatch-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
 }
 .paint-sub-lbl {

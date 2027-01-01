@@ -52,6 +52,14 @@ import { SoundEngine } from "./audio.js";
 import { buildBotRig, syncBotRig, type BotRig } from "./botBuilder.js";
 import { crazyGames } from "./crazygames.js";
 import { FeedbackBus } from "./feedback.js";
+import {
+  BODY_PREVIEW_IMG,
+  CLEAN_BLOODSHOT_BODIES,
+  CLEAN_BLOODSHOT_FRONTS,
+  CLEAN_BLOODSHOT_SIDES,
+  CLEAN_BLOODSHOT_UPPERS,
+  QUICK_ARCHETYPES,
+} from "./garageData.js";
 import { KillCamRecorder, encodeReplayCode } from "./replay.js";
 import { TouchLayoutManager } from "./touchLayout.js";
 import { network } from "./network.js";
@@ -901,16 +909,6 @@ function renderGarageOptions(): void {
 
   bodyOptionsEl.innerHTML = "";
   // Only show clean Bloodshot modular chassis in the Garage (hide old legacy un-revamped hulls!)
-  const CLEAN_BLOODSHOT_BODIES = new Set<string>(["lohar", "baagh", "gajraj", "mayura", "toofan", "indra", "hawa", "kankal", "garam", "pankh"]);
-  const BODY_PREVIEW_IMG: Record<string, string> = {
-    lohar: "./assets/previews/heroes/lohar.webp",
-    baagh: "./assets/previews/robowars/baagh.webp",
-    gajraj: "./assets/previews/heroes/gajraj.webp",
-    mayura: "./assets/previews/heroes/mayura.webp",
-    toofan: "./assets/previews/heroes/toofan.webp",
-    indra: "./assets/previews/heroes/indra.webp",
-    hawa: "./assets/previews/heroes/hawa.webp",
-  };
   for (const part of BODY_LIST) {
     if (!CLEAN_BLOODSHOT_BODIES.has(part.id)) continue;
     const owned = save.unlockedBodies.includes(part.id);
@@ -941,11 +939,6 @@ function renderGarageOptions(): void {
   }
 
   frontOptionsEl.innerHTML = "";
-  const CLEAN_BLOODSHOT_FRONTS = new Set<string>([
-    "phatak_wedge", "chakki_drum", "kawach_shield", "tala_flipper",
-    "daant_crusher", "tesla_ram", "spike_forks", "twin_blasters", "flame_plow", "chumbak_maw", "bouncer_bumper",
-    "hawa_cannon", "kanta_net",
-  ]);
   for (const part of FRONT_LIST) {
     if (!CLEAN_BLOODSHOT_FRONTS.has(part.id)) continue;
     const btn = document.createElement("button");
@@ -965,10 +958,6 @@ function renderGarageOptions(): void {
   }
 
   upperOptionsEl.innerHTML = "";
-  const CLEAN_BLOODSHOT_UPPERS = new Set<string>([
-    "aari_saw", "hathoda_hammer", "chakri_bar", "charkha_flail", "vajra_mortar", "railgun_lance", "byow_custom",
-    "bhanwar_vortex", "aghor_beam",
-  ]);
   for (const part of UPPER_LIST) {
     if (!CLEAN_BLOODSHOT_UPPERS.has(part.id)) continue;
     const btn = document.createElement("button");
@@ -988,10 +977,6 @@ function renderGarageOptions(): void {
   }
 
   sideOptionsEl.innerHTML = "";
-  const CLEAN_BLOODSHOT_SIDES = new Set<string>([
-    "none", "side_skirts", "spike_rails", "blade_wings", "taser_coils", "grappler_hook", "flame_jets",
-    "smoke_canisters", "oil_slick", "emp_baffle",
-  ]);
   for (const part of SIDE_PARTS) {
     if (!CLEAN_BLOODSHOT_SIDES.has(part.id)) continue;
     const btn = document.createElement("button");
@@ -2012,12 +1997,6 @@ muteBtn.addEventListener("click", () => {
 refreshHeader();
 syncAbilityLabels();
 // Garage Quick Archetype Loadouts (1-click pro-tuned builds!)
-const QUICK_ARCHETYPES: Record<string, Partial<BotLoadout>> = {
-  brawler: { body: "lohar", front: "chakki_drum", upper: "hathoda_hammer", side: "side_skirts", back: "reactive_shield" },
-  sniper: { body: "mayura", front: "twin_blasters", upper: "railgun_lance", side: "taser_coils", back: "reactive_shield" },
-  flipper: { body: "gajraj", front: "tala_flipper", upper: "vajra_mortar", side: "spike_rails", back: "nitro_thrusters" },
-  flanker: { body: "toofan", front: "spike_forks", upper: "aari_saw", side: "blade_wings", back: "nitro_thrusters" },
-};
 document.querySelectorAll<HTMLButtonElement>(".arch-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     const key = btn.dataset.arch ?? "";
