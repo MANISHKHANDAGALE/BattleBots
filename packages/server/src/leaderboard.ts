@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { LeaderboardEntry } from "../../shared/src/index.js";
 
-const DATA_FILE = path.resolve(process.cwd(), "daily_leaderboard.json");
+const DATA_FILE = path.resolve(process.env.LEADERBOARD_FILE || path.join(process.cwd(), "daily_leaderboard.json"));
 
 function readAll(): LeaderboardEntry[] {
   try {
@@ -17,6 +17,7 @@ function readAll(): LeaderboardEntry[] {
 
 function writeAll(entries: LeaderboardEntry[]): void {
   try {
+    fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
     fs.writeFileSync(DATA_FILE, JSON.stringify(entries, null, 2), "utf-8");
   } catch {
     // non-fatal on read-only host
