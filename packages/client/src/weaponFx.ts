@@ -2,6 +2,8 @@ import * as THREE from "three";
 
 interface Beam {
   mesh: THREE.Mesh;
+  bolt: THREE.Line;
+  boltPos: Float32Array;
   life: number;
   maxLife: number;
   baseRadius: number;
@@ -122,12 +124,43 @@ const FLAME_FRAG = /* glsl */ `
   }
 `;
 
+const ARC_SLASH_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const ARC_SLASH_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform vec3 uColor;
+  varying vec2 vUv;
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y);
+  }
+  void main() {
+    // Taper both ends into a razor-sharp crescent smear with animated trailing streaks!
+    float arcT = smoothstep(0.0, 0.25, vUv.x) * smoothstep(1.0, 0.35, vUv.x);
+    float radT = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.15, vUv.y);
+    float n = noise(vec2(vUv.x * 10.0 - uTime * 14.0, vUv.y * 4.0));
+    float alpha = arcT * radT * uOpacity * (0.55 + n * 0.65);
+    if (alpha < 0.01) discard;
+    vec3 col = mix(uColor, vec3(1.0, 0.97, 0.88), smoothstep(0.5, 0.95, vUv.x * radT));
+    gl_FragColor = vec4(col * 1.35, alpha);
+  }
+`;
+
 /**
- * Zero-GC pooled weapon VFX engine (Micro-Detail Polish v2):
+ * Zero-GC pooled weapon VFX engine (GPU Gems 1/2 & Real-Time Rendering):
+ *  - Jagged midpoint-displaced plasma/lightning arcs + soft additive core halo
  *  - Custom GLSL turbulent soft-edge flame shader (zero hard cone edges!)
- *  - Feathered gradient beams & melee swing ribbons
- *  - Soft 2-layer muzzle flash billboards
- *  - Cooling-ember soot scorch decals
+ *  - Tapered GLSL crescent slash ribbons for melee swings
+ *  - Soft radial muzzle flash billboards & cooling-ember soot scorch decals
  *  - Pooled dynamic PointLight flashes that illuminate nearby steel & floor seams
  */
 export class WeaponFxPool {
@@ -146,13 +179,14 @@ export class WeaponFxPool {
     const softGlowTex = makeSoftGlowTexture();
     const beamTex = makeFeatheredBeamTexture();
 
+    const BOLT_SEGS = 12;
     const beamGeo = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true);
     for (let i = 0; i < 12; i++) {
       const mat = new THREE.MeshBasicMaterial({
         color: 0x38d9f5,
         map: beamTex,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.38,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         toneMapped: false,
@@ -161,20 +195,40 @@ export class WeaponFxPool {
       const mesh = new THREE.Mesh(beamGeo, mat);
       mesh.visible = false;
       this.scene.add(mesh);
-      this.beams.push({ mesh, life: 0, maxLife: 0.22, baseRadius: 0.08 });
-    }
 
-    const arcGeo = new THREE.RingGeometry(0.55, 1.48, 24, 1, 0, Math.PI * 0.78);
-    arcGeo.rotateX(-Math.PI / 2);
-    for (let i = 0; i < 8; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: 0xffb830,
-        map: softGlowTex,
+      // Jagged white-hot plasma/lightning filament overlaid on the soft halo!
+      const boltPos = new Float32Array((BOLT_SEGS + 1) * 3);
+      const boltGeo = new THREE.BufferGeometry();
+      boltGeo.setAttribute("position", new THREE.BufferAttribute(boltPos, 3));
+      const boltMat = new THREE.LineBasicMaterial({
+        color: 0xf4fcff,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.95,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         toneMapped: false,
+      });
+      const bolt = new THREE.Line(boltGeo, boltMat);
+      bolt.visible = false;
+      this.scene.add(bolt);
+      this.beams.push({ mesh, bolt, boltPos, life: 0, maxLife: 0.22, baseRadius: 0.08 });
+    }
+
+    // Tapered GLSL crescent slash ribbon (replaces flat ring slice!)
+    const arcGeo = new THREE.RingGeometry(0.62, 1.55, 28, 2, 0, Math.PI * 0.85);
+    arcGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 8; i++) {
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: ARC_SLASH_VERT,
+        fragmentShader: ARC_SLASH_FRAG,
+        uniforms: {
+          uTime: { value: 0 },
+          uOpacity: { value: 0.9 },
+          uColor: { value: new THREE.Color(0xffb830) },
+        },
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
         side: THREE.DoubleSide,
       });
       const mesh = new THREE.Mesh(arcGeo, mat);
@@ -312,15 +366,35 @@ export class WeaponFxPool {
 
     slot.mesh.position.addVectors(this.tmpA, this.tmpB).multiplyScalar(0.5);
     slot.mesh.quaternion.setFromUnitVectors(UP_Y, this.tmpDir);
-    slot.mesh.scale.set(radius, len, radius);
+    slot.mesh.scale.set(radius * 2.1, len, radius * 2.1);
     (slot.mesh.material as THREE.MeshBasicMaterial).color.set(color);
-    (slot.mesh.material as THREE.MeshBasicMaterial).opacity = 0.92;
-    slot.baseRadius = radius;
+    (slot.mesh.material as THREE.MeshBasicMaterial).opacity = 0.42;
+
+    // Populate jagged recursive plasma filament vertices along A -> B!
+    const segs = slot.boltPos.length / 3 - 1;
+    const perpX = -this.tmpDir.z;
+    const perpZ = this.tmpDir.x;
+    const jitterAmp = Math.min(0.45, len * 0.065);
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const env = Math.sin(t * Math.PI); // pin endpoints cleanly to muzzle & target
+      const jSide = (Math.random() - 0.5) * 2 * jitterAmp * env;
+      const jUp = (Math.random() - 0.5) * 1.4 * jitterAmp * env;
+      slot.boltPos[i * 3] = ax + (bx - ax) * t + perpX * jSide;
+      slot.boltPos[i * 3 + 1] = ay + (by - ay) * t + jUp;
+      slot.boltPos[i * 3 + 2] = az + (bz - az) * t + perpZ * jSide;
+    }
+    (slot.bolt.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    (slot.bolt.material as THREE.LineBasicMaterial).color.set(0xf8fdff);
+    (slot.bolt.material as THREE.LineBasicMaterial).opacity = 0.98;
+    slot.bolt.visible = true;
+
+    slot.baseRadius = radius * 2.1;
     slot.life = duration;
     slot.maxLife = duration;
     slot.mesh.visible = true;
 
-    this.spawnMuzzleFlash(ax, ay, az, color, Math.max(0.95, radius * 12), 0.1);
+    this.spawnMuzzleFlash(ax, ay, az, color, Math.max(0.85, radius * 10), 0.1);
     this.spawnLightFlash(ax, ay, az, color, 4.8, 0.12);
   }
 
@@ -338,8 +412,9 @@ export class WeaponFxPool {
     slot.mesh.position.set(x, y, z);
     slot.mesh.rotation.set(0, -yaw, 0);
     slot.mesh.scale.setScalar(scale);
-    (slot.mesh.material as THREE.MeshBasicMaterial).color.set(color);
-    (slot.mesh.material as THREE.MeshBasicMaterial).opacity = 0.78;
+    const arcMat = slot.mesh.material as THREE.ShaderMaterial;
+    arcMat.uniforms.uColor.value.set(color);
+    arcMat.uniforms.uOpacity.value = 0.92;
     slot.spinSpeed = 12;
     slot.life = duration;
     slot.maxLife = duration;
@@ -390,12 +465,14 @@ export class WeaponFxPool {
       b.life -= dt;
       if (b.life <= 0) {
         b.mesh.visible = false;
+        b.bolt.visible = false;
         continue;
       }
       const f = b.life / b.maxLife;
       b.mesh.scale.x = b.baseRadius * (0.35 + f * 0.85);
       b.mesh.scale.z = b.baseRadius * (0.35 + f * 0.85);
-      (b.mesh.material as THREE.MeshBasicMaterial).opacity = f * 0.92;
+      (b.mesh.material as THREE.MeshBasicMaterial).opacity = f * 0.42;
+      (b.bolt.material as THREE.LineBasicMaterial).opacity = f;
     }
     for (const a of this.arcs) {
       if (a.life <= 0) continue;
@@ -406,7 +483,9 @@ export class WeaponFxPool {
       }
       const f = a.life / a.maxLife;
       a.mesh.rotation.y += a.spinSpeed * dt;
-      (a.mesh.material as THREE.MeshBasicMaterial).opacity = f * 0.72;
+      const am = a.mesh.material as THREE.ShaderMaterial;
+      am.uniforms.uTime.value = this.clock;
+      am.uniforms.uOpacity.value = f * 0.92;
     }
     for (const s of this.scorches) {
       if (s.life <= 0) continue;
@@ -456,7 +535,7 @@ export class WeaponFxPool {
   }
 
   public clear(): void {
-    for (const b of this.beams) { b.life = 0; b.mesh.visible = false; }
+    for (const b of this.beams) { b.life = 0; b.mesh.visible = false; b.bolt.visible = false; }
     for (const a of this.arcs) { a.life = 0; a.mesh.visible = false; }
     for (const s of this.scorches) { s.life = 0; s.mesh.visible = false; }
     for (const fl of this.flames) { fl.life = 0; fl.mesh.visible = false; }

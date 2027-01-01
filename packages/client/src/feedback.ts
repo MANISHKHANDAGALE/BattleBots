@@ -204,17 +204,47 @@ export class FeedbackBus {
         gravity: 16,
       });
     }
+    const shockGeo = new THREE.PlaneGeometry(2.4, 2.4);
+    const shockVert = /* glsl */ `
+      varying vec2 vUv;
+      void main() { vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+    `;
+    const shockFrag = /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uProgress;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      void main() {
+        float r = length(vUv);
+        float ang = atan(vUv.y, vUv.x);
+        // Organic angular ripple distortion (zero flat plastic circle!)
+        float wave = sin(ang * 7.0 + uProgress * 16.0) * 0.045 + sin(ang * 13.0 - uProgress * 22.0) * 0.025;
+        float ringR = 0.28 + uProgress * 0.62 + wave;
+        float dist = abs(r - ringR);
+        float core = exp(-dist * dist * 160.0);
+        float halo = exp(-dist * dist * 28.0) * 0.55;
+        float edge = smoothstep(1.0, 0.72, r);
+        float alpha = (core + halo) * edge * uOpacity;
+        if (alpha < 0.01) discard;
+        vec3 col = mix(uColor, vec3(1.0, 0.96, 0.88), core * 0.75);
+        gl_FragColor = vec4(col * 1.4, alpha);
+      }
+    `;
     for (let i = 0; i < MAX_RINGS; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: "#ffb830",
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: shockVert,
+        fragmentShader: shockFrag,
+        uniforms: {
+          uColor: { value: new THREE.Color("#ffb830") },
+          uProgress: { value: 0 },
+          uOpacity: { value: 0.9 },
+        },
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.9,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
-        toneMapped: false,
       });
-      const mesh = new THREE.Mesh(this.ringGeo, mat);
+      const mesh = new THREE.Mesh(shockGeo, mat);
       mesh.rotation.x = -Math.PI / 2;
       mesh.visible = false;
       this.scene.add(mesh);
@@ -429,11 +459,12 @@ export class FeedbackBus {
       r.life = 0.34;
       r.maxLife = 0.34;
       r.maxRadius = maxRadius;
-      const mat = r.mesh.material as THREE.MeshBasicMaterial;
-      mat.color.set(color);
-      mat.opacity = 0.92;
+      const mat = r.mesh.material as THREE.ShaderMaterial;
+      mat.uniforms.uColor.value.set(color);
+      mat.uniforms.uProgress.value = 0;
+      mat.uniforms.uOpacity.value = 0.95;
       r.mesh.position.set(x, 0.14, z);
-      r.mesh.scale.setScalar(0.3);
+      r.mesh.scale.setScalar(maxRadius * 1.15);
       r.mesh.visible = true;
       return;
     }
@@ -550,8 +581,9 @@ export class FeedbackBus {
         continue;
       }
       const prog = 1 - r.life / r.maxLife;
-      r.mesh.scale.setScalar(0.3 + prog * r.maxRadius);
-      (r.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - prog) * 0.92;
+      const sm = r.mesh.material as THREE.ShaderMaterial;
+      sm.uniforms.uProgress.value = prog;
+      sm.uniforms.uOpacity.value = (1 - prog) * (1 - prog * 0.4) * 0.95;
     }
 
     const w = window.innerWidth;
