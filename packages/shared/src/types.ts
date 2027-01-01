@@ -28,6 +28,9 @@ export type BodyId =
   | "garuda"
   | "rakshasa"
   | "trishul"
+  | "kankal"
+  | "garam"
+  | "pankh"
   | "gizmo";
 export type ArenaId =
   | "mumbai_dockyard"
@@ -51,7 +54,9 @@ export type FrontId =
   | "flame_plow"
   | "shock_cannon"
   | "chumbak_maw"
-  | "bouncer_bumper";
+  | "bouncer_bumper"
+  | "hawa_cannon"
+  | "kanta_net";
 export type UpperId =
   | "aari_saw"
   | "hathoda_hammer"
@@ -64,7 +69,9 @@ export type UpperId =
   | "plasma_repeater"
   | "acid_lobber"
   | "shrapnel_shotgun"
-  | "charkha_flail";
+  | "charkha_flail"
+  | "bhanwar_vortex"
+  | "aghor_beam";
 
 export type MatchPhase = "garage" | "launch" | "battle" | "gameover";
 export type KoReason = "drain" | "ring_out" | "burst";
@@ -83,7 +90,9 @@ export type SideId =
   | "grappler_hook"
   | "flame_jets"
   | "buzz_saws"
-  | "smoke_canisters";
+  | "smoke_canisters"
+  | "oil_slick"
+  | "emp_baffle";
 export type BackId =
   | "none"
   | "nitro_thrusters"
@@ -176,6 +185,12 @@ export interface BotState {
   burnTickCd?: number;
   magnetTimer?: number;
   smokeTimer?: number;
+  heat?: number; // Garam thermal tank heat 0..100
+  ventTimer?: number; // Garam forced steam vent slow
+  netTimer?: number; // Kanta Bola slow + turn drag
+  baffleTimer?: number; // EMP Baffle anti-projectile/mine dome
+  jumpCharges?: number; // Pankh double-jump charges
+  beamRamp?: number; // Aghor Lance continuous heat ramp 0..1.4
   aiState?: AiTacticState;
   aiStateTimer?: number;
   empRingTickCd?: number;
@@ -334,9 +349,31 @@ export interface RemoteConfig {
 
 export type ArenaSize = "compact" | "standard" | "colossal";
 
+export type FloorHazardKind = "oil" | "fire" | "vortex";
+
+export interface FloorHazardState {
+  id: string;
+  ownerId: string;
+  kind: FloorHazardKind;
+  x: number;
+  z: number;
+  radius: number;
+  life: number;
+}
+
+export interface KothState {
+  x: number;
+  z: number;
+  radius: number;
+  moveTimer: number;
+  scores: Record<string, number>;
+}
+
+export type GameMode = "knockout" | "training" | "koth" | "sumo";
+
 export interface SimulationState {
   phase: MatchPhase;
-  mode?: "knockout" | "training";
+  mode?: GameMode;
   arenaId?: ArenaId;
   arenaSize?: ArenaSize;
   aiDifficulty?: AiDifficulty;
@@ -349,6 +386,8 @@ export interface SimulationState {
   crates: ScrapCrate[];
   mines: MineState[];
   boostStrips: BoostStripState[];
+  hazards?: FloorHazardState[];
+  koth?: KothState;
   crane: CraneHazardState;
   launchTimer: number;
   launchNeedle: number; // 0..1 oscillating

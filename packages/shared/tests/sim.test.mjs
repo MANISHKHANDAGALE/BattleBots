@@ -295,3 +295,95 @@ test("Swept dash integration prevents tunneling through arena pillars", () => {
   const distAfter = Math.hypot(me.x - p.x, me.z - p.z);
   assert.ok(distAfter >= p.radius + me.radius - 0.05, `bot must not tunnel inside pillar (dist=${distAfter.toFixed(2)})`);
 });
+
+test("Sprint C: hawa_cannon gust + sumo mode Ring-Out KO", () => {
+  const st = createMatchState(
+    { body: "lohar", front: "hawa_cannon", upper: "aari_saw", garage: "bijli" },
+    "SUMO_P1",
+    "sundarbans_mud",
+    "standard",
+    201,
+    "pro",
+    "sumo"
+  );
+  const me = st.bots[0];
+  const foe = st.bots[1];
+  me.deployTimer = 0; foe.deployTimer = 0;
+  me.x = 18; me.z = 0; me.angle = 0;
+  foe.x = 22.8; foe.z = 0; foe.vx = 0; foe.vz = 0;
+  const ev = [];
+  stepSimulation(st, 1 / 30, { ...EMPTY_INPUT, attack: true }, ev);
+  assert.ok(foe.vx > 8, `hawa_cannon must apply strong outward gust push (vx=${foe.vx.toFixed(2)})`);
+  foe.x = 28; // pushed past Sumo edge
+  stepSimulation(st, 1 / 30, EMPTY_INPUT, ev);
+  assert.equal(foe.alive, false, "crossing Sumo boundary must eliminate bot");
+  assert.equal(foe.koReason, "ring_out", "Sumo elimination reason must be ring_out");
+});
+
+test("Sprint C: emp_baffle deletes incoming projectiles and kanta_net applies snare", () => {
+  const st = createMatchState(
+    { body: "kankal", front: "kanta_net", upper: "aari_saw", side: "emp_baffle", garage: "neel" },
+    "BAF",
+    "jaipur_stepwell",
+    "standard",
+    202
+  );
+  const me = st.bots[0];
+  me.deployTimer = 0; me.x = 0; me.z = 0; me.angle = 0;
+  stepSimulation(st, 1 / 30, { ...EMPTY_INPUT, sideAction: true }, []);
+  assert.ok((me.baffleTimer ?? 0) > 0.9, "emp_baffle must activate baffleTimer");
+  st.projectiles.push({
+    id: "enemy_b1", ownerId: "ai_0", x: 2.2, y: 0.7, z: 0, vx: -18, vz: 0, life: 1.5, damage: 15, knockback: 8, color: "#ff5a36",
+  });
+  stepSimulation(st, 1 / 30, EMPTY_INPUT, []);
+  assert.equal(st.projectiles.some((p) => p.id === "enemy_b1"), false, "emp_baffle must delete nearby enemy projectile");
+
+  // Kanta Bola snare on rival
+  const foe = st.bots[1];
+  foe.deployTimer = 0; foe.x = 4; foe.z = 0; foe.baffleTimer = 0;
+  st.projectiles.push({
+    id: "bola_1", ownerId: me.id, x: 3.8, y: 0.72, z: 0, vx: 19, vz: 0, life: 1.0, damage: 9, knockback: 4, color: "#facc15",
+  });
+  stepSimulation(st, 1 / 30, EMPTY_INPUT, []);
+  assert.ok((foe.netTimer ?? 0) > 1.8, "kanta_net bola must apply netTimer snare");
+});
+
+test("Sprint C: oil_slick ignites into burning fire puddle under flame_jets", () => {
+  const st = createMatchState(
+    { body: "garam", front: "phatak_wedge", upper: "aari_saw", side: "oil_slick", garage: "agni" },
+    "OIL",
+    "mumbai_dockyard",
+    "standard",
+    203
+  );
+  const me = st.bots[0];
+  me.deployTimer = 0; me.x = 0; me.z = 0; me.angle = 0;
+  stepSimulation(st, 1 / 30, { ...EMPTY_INPUT, sideAction: true }, []);
+  assert.equal(st.hazards?.length, 1, "oil_slick must create floor hazard");
+  assert.equal(st.hazards?.[0].kind, "oil");
+
+  // Switch to flame_jets and ignite it
+  me.loadout.side = "flame_jets";
+  me.sideCd = 0;
+  stepSimulation(st, 1 / 30, { ...EMPTY_INPUT, sideAction: true }, []);
+  assert.equal(st.hazards?.[0].kind, "fire", "flame_jets must ignite oil puddle into fire");
+});
+
+test("Sprint C: King of the Pit (koth) ticks solo holder score and declares winner at 100", () => {
+  const st = createMatchState(
+    { body: "pankh", front: "phatak_wedge", upper: "bhanwar_vortex", garage: "sona" },
+    "KING",
+    "jaipur_stepwell",
+    "standard",
+    204,
+    "rookie",
+    "koth"
+  );
+  st.bots = [st.bots[0]]; // solo holder in center lotus zone
+  const king = st.bots[0];
+  king.x = 0; king.z = 0; king.deployTimer = 0;
+  st.koth.scores[king.id] = 99.6;
+  stepSimulation(st, 1 / 10, EMPTY_INPUT, []);
+  assert.equal(st.phase, "gameover", "reaching 100 KOTH points must finish match");
+  assert.equal(st.winnerId, king.id, "solo zone holder must win KOTH match");
+});

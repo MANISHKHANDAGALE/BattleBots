@@ -172,6 +172,10 @@ export type QuantizedBotTuple = [
   smokeTimer: number,
   burnTimer: number,
   magnetTimer: number,
+  heat: number,
+  ventTimer: number,
+  netTimer: number,
+  baffleTimer: number,
 ];
 
 export type QuantizedProjectileTuple = [
@@ -239,6 +243,8 @@ export interface QuantizedSnapshot {
   pd: QuantizedPadTuple[];
   cr: QuantizedCrateTuple[];
   mn: QuantizedMineTuple[];
+  hz?: Array<[string, string, "oil" | "fire" | "vortex", number, number, number, number]>;
+  kt?: [number, number, number, number, Record<string, number>];
   cn: QuantizedCraneTuple;
 }
 
@@ -310,6 +316,10 @@ export function encodeSnapshot(state: SimulationState): QuantizedSnapshot {
       q2(bot.smokeTimer ?? 0),
       q2(bot.burnTimer ?? 0),
       q2(bot.magnetTimer ?? 0),
+      q2(bot.heat ?? 0),
+      q2(bot.ventTimer ?? 0),
+      q2(bot.netTimer ?? 0),
+      q2(bot.baffleTimer ?? 0),
     ]),
     pr: state.projectiles.map((p): QuantizedProjectileTuple => [
       p.id,
@@ -348,6 +358,8 @@ export function encodeSnapshot(state: SimulationState): QuantizedSnapshot {
       q2(m.armTimer),
       q2(m.life),
     ]),
+    hz: (state.hazards ?? []).map((h) => [h.id, h.ownerId, h.kind, q2(h.x), q2(h.z), q2(h.radius), q2(h.life)]),
+    kt: state.koth ? [q2(state.koth.x), q2(state.koth.z), q2(state.koth.radius), q2(state.koth.moveTimer), state.koth.scores] : undefined,
     cn: [
       state.crane.active ? 1 : 0,
       q2(state.crane.x),
@@ -419,6 +431,10 @@ export function applyQuantizedSnapshot(state: SimulationState, snap: QuantizedSn
     bot.smokeTimer = t[39] ?? 0;
     bot.burnTimer = t[40] ?? 0;
     bot.magnetTimer = t[41] ?? 0;
+    bot.heat = t[42] ?? 0;
+    bot.ventTimer = t[43] ?? 0;
+    bot.netTimer = t[44] ?? 0;
+    bot.baffleTimer = t[45] ?? 0;
   }
 
   state.projectiles = snap.pr.map((p) => ({
@@ -464,6 +480,13 @@ export function applyQuantizedSnapshot(state: SimulationState, snap: QuantizedSn
     life: m[6],
   }));
 
+  if (snap.hz) {
+    state.hazards = snap.hz.map((h) => ({ id: h[0], ownerId: h[1], kind: h[2], x: h[3], z: h[4], radius: h[5], life: h[6] }));
+  }
+  if (snap.kt) {
+    state.koth = { x: snap.kt[0], z: snap.kt[1], radius: snap.kt[2], moveTimer: snap.kt[3], scores: { ...snap.kt[4] } };
+  }
+
   const crane: CraneHazardState = state.crane;
   crane.active = snap.cn[0] === 1;
   crane.x = snap.cn[1];
@@ -483,6 +506,8 @@ export function cloneSimForPrediction(state: SimulationState): SimulationState {
     pads: state.pads.map((p) => ({ ...p })),
     crates: state.crates.map((c) => ({ ...c })),
     mines: state.mines.map((m) => ({ ...m })),
+    hazards: (state.hazards ?? []).map((h) => ({ ...h })),
+    koth: state.koth ? { ...state.koth, scores: { ...state.koth.scores } } : undefined,
     crane: { ...state.crane },
   };
 }

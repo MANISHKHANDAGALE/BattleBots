@@ -40,6 +40,7 @@ import {
   type BotLoadout,
   type CustomWeaponSpec,
   type FeedbackEvent,
+  type GameMode,
   type GarageId,
   type Language,
   type MatchPhase,
@@ -97,7 +98,7 @@ function makeDefaultCallsign(): string {
 const SAVE_KEY = "jugaad_wars_save_v3";
 
 function loadSave(): SaveData {
-  const HERO_UNLOCKS: BodyId[] = ["lohar", "baagh", "gajraj", "mayura", "toofan", "indra", "hawa"] as BodyId[];
+  const HERO_UNLOCKS: BodyId[] = ["lohar", "baagh", "gajraj", "mayura", "toofan", "indra", "hawa", "kankal", "garam", "pankh"] as BodyId[];
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
@@ -375,6 +376,10 @@ if (activeArenaSize !== "compact" && activeArenaSize !== "standard" && activeAre
 let activeAiDifficulty: AiDifficulty = (localStorage.getItem("bb_ai_diff") as AiDifficulty) || "pro";
 if (activeAiDifficulty !== "rookie" && activeAiDifficulty !== "pro" && activeAiDifficulty !== "apex") {
   activeAiDifficulty = "pro";
+}
+let activeGameMode: GameMode = (localStorage.getItem("bb_game_mode") as GameMode) || "knockout";
+if (activeGameMode !== "knockout" && activeGameMode !== "koth" && activeGameMode !== "sumo") {
+  activeGameMode = "knockout";
 }
 let suddenDeathAnnounced = false;
 let arena = buildArena(save.arena, activeArenaSize);
@@ -890,7 +895,7 @@ function renderGarageOptions(): void {
 
   bodyOptionsEl.innerHTML = "";
   // Only show clean Bloodshot modular chassis in the Garage (hide old legacy un-revamped hulls!)
-  const CLEAN_BLOODSHOT_BODIES = new Set<string>(["lohar", "baagh", "gajraj", "mayura", "toofan", "indra", "hawa"]);
+  const CLEAN_BLOODSHOT_BODIES = new Set<string>(["lohar", "baagh", "gajraj", "mayura", "toofan", "indra", "hawa", "kankal", "garam", "pankh"]);
   const BODY_PREVIEW_IMG: Record<string, string> = {
     lohar: "./assets/previews/heroes/lohar.webp",
     baagh: "./assets/previews/robowars/baagh.webp",
@@ -933,6 +938,7 @@ function renderGarageOptions(): void {
   const CLEAN_BLOODSHOT_FRONTS = new Set<string>([
     "phatak_wedge", "chakki_drum", "kawach_shield", "tala_flipper",
     "daant_crusher", "tesla_ram", "spike_forks", "twin_blasters", "flame_plow", "chumbak_maw", "bouncer_bumper",
+    "hawa_cannon", "kanta_net",
   ]);
   for (const part of FRONT_LIST) {
     if (!CLEAN_BLOODSHOT_FRONTS.has(part.id)) continue;
@@ -955,6 +961,7 @@ function renderGarageOptions(): void {
   upperOptionsEl.innerHTML = "";
   const CLEAN_BLOODSHOT_UPPERS = new Set<string>([
     "aari_saw", "hathoda_hammer", "chakri_bar", "charkha_flail", "vajra_mortar", "railgun_lance", "byow_custom",
+    "bhanwar_vortex", "aghor_beam",
   ]);
   for (const part of UPPER_LIST) {
     if (!CLEAN_BLOODSHOT_UPPERS.has(part.id)) continue;
@@ -977,6 +984,7 @@ function renderGarageOptions(): void {
   sideOptionsEl.innerHTML = "";
   const CLEAN_BLOODSHOT_SIDES = new Set<string>([
     "none", "side_skirts", "spike_rails", "blade_wings", "taser_coils", "grappler_hook", "flame_jets",
+    "smoke_canisters", "oil_slick", "emp_baffle",
   ]);
   for (const part of SIDE_PARTS) {
     if (!CLEAN_BLOODSHOT_SIDES.has(part.id)) continue;
@@ -1176,7 +1184,7 @@ function startMatch(overrideLoadout?: BotLoadout, modeLabel?: string, isTraining
   activeModeLabel = modeLabel;
   sim = isTraining
     ? createTrainingState(overrideLoadout ?? save.loadout, save.arena, activeArenaSize)
-    : createMatchState(overrideLoadout ?? save.loadout, save.playerName, save.arena, activeArenaSize, (Date.now() & 0x7fffffff), activeAiDifficulty);
+    : createMatchState(overrideLoadout ?? save.loadout, save.playerName, save.arena, activeArenaSize, (Date.now() & 0x7fffffff), activeAiDifficulty, activeGameMode);
   suddenDeathAnnounced = false;
   matchTimerEl.classList.remove("sudden-death");
   phase = "battle";
@@ -1394,6 +1402,18 @@ function updateHud(state: SimulationState): void {
     matchTimerEl.textContent = "TRAINING";
     matchTimerEl.classList.remove("sudden-death");
     aliveCountEl.textContent = "PRACTICE";
+  } else if (state.mode === "koth" && state.koth) {
+    const sec = Math.ceil(state.timeRemaining);
+    matchTimerEl.textContent = `KOTH ${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
+    matchTimerEl.classList.remove("sudden-death");
+    const me = state.bots.find((b) => b.isPlayer);
+    const myScore = Math.floor(me ? (state.koth.scores[me.id] ?? 0) : 0);
+    aliveCountEl.textContent = `ZONE ${myScore}/100`;
+  } else if (state.mode === "sumo") {
+    const sec = Math.ceil(state.timeRemaining);
+    matchTimerEl.textContent = `SUMO ${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
+    matchTimerEl.classList.remove("sudden-death");
+    aliveCountEl.textContent = `${state.bots.filter((b) => b.alive).length} IN RING`;
   } else {
     const sec = Math.ceil(state.timeRemaining);
     matchTimerEl.textContent = `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
@@ -2013,6 +2033,29 @@ document.querySelectorAll<HTMLButtonElement>(".diff-btn").forEach((btn) => {
   });
 });
 
+// Game Mode Selector (KNOCKOUT / KING OF PIT / SUMO)
+const syncPlayModeLabel = () => {
+  const playBtn = document.getElementById("play-btn");
+  if (playBtn) {
+    playBtn.textContent =
+      activeGameMode === "koth" ? "PLAY KING OF PIT" : activeGameMode === "sumo" ? "PLAY SUMO RING-OUT" : "PLAY KNOCKOUT";
+  }
+};
+syncPlayModeLabel();
+document.querySelectorAll<HTMLButtonElement>(".mode-btn").forEach((btn) => {
+  const m = (btn.dataset.mode ?? "knockout") as GameMode;
+  btn.classList.toggle("active", m === activeGameMode);
+  btn.addEventListener("click", () => {
+    sound.unlock();
+    activeGameMode = m;
+    localStorage.setItem("bb_game_mode", m);
+    document.querySelectorAll(".mode-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    syncPlayModeLabel();
+    sound.play("pad_pickup");
+  });
+});
+
 // 3 Persistent Loadout Preset Slots (localStorage: bb_loadout_slots_v1)
 const PRESET_SLOTS_KEY = "bb_loadout_slots_v1";
 const loadPresetSlots = (): Array<BotLoadout | null> => {
@@ -2336,8 +2379,20 @@ function animate(now: number): void {
     }
 
     const empRingR =
-      sim.mode !== "training" ? getSuddenDeathRingRadius(sim.timeRemaining, sim.arenaSize, DEFAULT_REMOTE_CONFIG.arenaRadius) : null;
-    arena.sync(sim.pads, sim.crane, elapsed, sim.pillars, sim.crates, sim.mines, sim.boostStrips, empRingR);
+      (sim.mode ?? "knockout") === "knockout" ? getSuddenDeathRingRadius(sim.timeRemaining, sim.arenaSize, DEFAULT_REMOTE_CONFIG.arenaRadius) : null;
+    arena.sync(
+      sim.pads,
+      sim.crane,
+      elapsed,
+      sim.pillars,
+      sim.crates,
+      sim.mines,
+      sim.boostStrips,
+      empRingR,
+      sim.hazards ?? [],
+      sim.koth,
+      sim.mode === "sumo"
+    );
     aimReticle.visible = phase === "battle";
     const lockedBot =
       phase === "battle" && lockedTargetId

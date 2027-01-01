@@ -1985,8 +1985,31 @@ button:focus-visible, input:focus-visible {
   gap: 5px;
   margin-top: 7px;
 }
-.ai-diff-seg {
+.ai-diff-seg,
+.game-mode-seg {
   margin-top: 5px;
+}
+.mode-btn {
+  background: rgba(12, 16, 23, 0.64);
+  border: 1px solid var(--hw-line);
+  border-radius: 2px;
+  color: rgba(226, 232, 240, 0.72);
+  font-family: "Chakra Petch", sans-serif;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 5px 3px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.mode-btn:hover {
+  border-color: var(--hw-line-strong);
+  color: var(--hw-bone);
+}
+.mode-btn.active {
+  background: rgba(56, 217, 245, 0.16);
+  border-color: #38d9f5;
+  color: #7ce8ff;
 }
 .diff-btn {
   background: rgba(12, 16, 23, 0.64);

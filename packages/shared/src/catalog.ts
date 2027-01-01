@@ -157,6 +157,45 @@ export const BODY_PARTS: Record<BodyId, PartDef<BodyId>> = {
     cooldown: 0,
     archetypeHint: "hamla",
   },
+  kankal: {
+    id: "kankal",
+    name: "Kankal Walker",
+    tagline: "Spider holonomic strafe (zero drift)",
+    cost: 0,
+    hpBonus: 108,
+    speedBonus: 11.4,
+    massBonus: 1.06,
+    knockbackBonus: 1.08,
+    damageBonus: 1.1,
+    cooldown: 0,
+    archetypeHint: "tikau",
+  },
+  garam: {
+    id: "garam",
+    name: "Garam Thermal",
+    tagline: "Heat ramps melee DMG +28% (auto-vents!)",
+    cost: 0,
+    hpBonus: 136,
+    speedBonus: 10.6,
+    massBonus: 1.24,
+    knockbackBonus: 1.18,
+    damageBonus: 1.12,
+    cooldown: 0,
+    archetypeHint: "deewar",
+  },
+  pankh: {
+    id: "pankh",
+    name: "Pankh Skimmer",
+    tagline: "Double-jump [Space] hops mines & slams!",
+    cost: 0,
+    hpBonus: 86,
+    speedBonus: 14.6,
+    massBonus: 0.8,
+    knockbackBonus: 1.02,
+    damageBonus: 1.14,
+    cooldown: 0,
+    archetypeHint: "hamla",
+  },
   gizmo: {
     id: "gizmo",
     name: "Gizmo Pro CAD",
@@ -341,6 +380,30 @@ export const FRONT_PARTS: Record<FrontId, PartDef<FrontId>> = {
     cooldown: 0.6,
     archetypeHint: "deewar",
   },
+  hawa_cannon: {
+    id: "hawa_cannon",
+    name: "Hawa Cannon",
+    tagline: "MID: Massive air-gust push for Wall Slams & Ring-Outs!",
+    hpBonus: 6,
+    speedBonus: 0.5,
+    massBonus: 0.08,
+    knockbackBonus: 1.65,
+    damageBonus: 0.88,
+    cooldown: 0.72,
+    archetypeHint: "hamla",
+  },
+  kanta_net: {
+    id: "kanta_net",
+    name: "Kanta Bola",
+    tagline: "MID: Magnetic tether halves foe speed 2.4s!",
+    hpBonus: 8,
+    speedBonus: 0.3,
+    massBonus: 0.06,
+    knockbackBonus: 1.05,
+    damageBonus: 1.02,
+    cooldown: 0.86,
+    archetypeHint: "tikau",
+  },
 };
 
 export const UPPER_PARTS: Record<UpperId, PartDef<UpperId>> = {
@@ -488,6 +551,30 @@ export const UPPER_PARTS: Record<UpperId, PartDef<UpperId>> = {
     cooldown: 0.86,
     archetypeHint: "hamla",
   },
+  bhanwar_vortex: {
+    id: "bhanwar_vortex",
+    name: "Bhanwar Vortex",
+    tagline: "MID: Gravity orb pulls bots & mines 2.2s!",
+    hpBonus: 10,
+    speedBonus: -0.1,
+    massBonus: 0.12,
+    knockbackBonus: 1.2,
+    damageBonus: 1.1,
+    cooldown: 1.45,
+    archetypeHint: "tikau",
+  },
+  aghor_beam: {
+    id: "aghor_beam",
+    name: "Aghor Lance",
+    tagline: "MID: Thermal beam ramps DPS 1× → 2.4×!",
+    hpBonus: 2,
+    speedBonus: 0.2,
+    massBonus: 0.1,
+    knockbackBonus: 1.0,
+    damageBonus: 1.12,
+    cooldown: 0.34,
+    archetypeHint: "hamla",
+  },
 };
 
 export const GARAGE_LIVERIES: Record<GarageId, GarageLivery> = {
@@ -620,7 +707,7 @@ export const SKIN_FINISHES: Array<{ id: import("./types.js").SkinFinishId; name:
 ];
 
 export const SIDE_PARTS: Array<{
-  id: "none" | "side_skirts" | "spike_rails" | "blade_wings" | "taser_coils" | "grappler_hook" | "flame_jets" | "buzz_saws" | "smoke_canisters";
+  id: "none" | "side_skirts" | "spike_rails" | "blade_wings" | "taser_coils" | "grappler_hook" | "flame_jets" | "buzz_saws" | "smoke_canisters" | "oil_slick" | "emp_baffle";
   name: string;
   tagline: string;
   hpBonus: number;
@@ -632,9 +719,11 @@ export const SIDE_PARTS: Array<{
   { id: "blade_wings", name: "Blade Wings", tagline: "+Speed & spin-grazing", hpBonus: 4, speedBonus: 0.9 },
   { id: "taser_coils", name: "Taser Coils", tagline: "[F] 7m lightning nova + 1.25s paralyze!", hpBonus: 6, speedBonus: 0.1 },
   { id: "grappler_hook", name: "Grappler Hook", tagline: "[F] 17m harpoon yank + 1.15s paralyze!", hpBonus: 8, speedBonus: 0.0 },
-  { id: "flame_jets", name: "Flame Jets", tagline: "[F] 6.8m inferno blast + stagger", hpBonus: 4, speedBonus: 0.3 },
+  { id: "flame_jets", name: "Flame Jets", tagline: "[F] 6.8m inferno blast + ignites oil!", hpBonus: 4, speedBonus: 0.3 },
   { id: "buzz_saws", name: "Mini Buzzsaws", tagline: "[F] Shred dash lunge + 5.4m slice", hpBonus: 6, speedBonus: -0.1 },
   { id: "smoke_canisters", name: "Smoke Canisters", tagline: "[F] 3.2s lock-breaker veil + dash back!", hpBonus: 6, speedBonus: 0.3 },
+  { id: "oil_slick", name: "Oil Slick", tagline: "[F] -55% traction puddle (IGNITES w/ fire!)", hpBonus: 6, speedBonus: 0.2 },
+  { id: "emp_baffle", name: "EMP Baffle", tagline: "[F] 1.2s dome deletes bolts & mines!", hpBonus: 10, speedBonus: -0.1 },
 ];
 
 export const BACK_PARTS: Array<{

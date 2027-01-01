@@ -12,6 +12,8 @@ import {
   type BoostStripState,
   type BumperPillar,
   type CraneHazardState,
+  type FloorHazardState,
+  type KothState,
   type MineState,
   type PowerPadState,
   type ScrapCrate,
@@ -536,7 +538,10 @@ export interface ArenaRig {
     crates?: ScrapCrate[],
     mines?: MineState[],
     boostStrips?: BoostStripState[],
-    empRingRadius?: number | null
+    empRingRadius?: number | null,
+    hazards?: FloorHazardState[],
+    koth?: KothState,
+    isSumo?: boolean
   ) => void;
   triggerCrowdHype: (intensity?: number) => void;
   addSkidMark: (x: number, z: number, angle: number) => void;
@@ -1669,6 +1674,29 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: Aren
   empFloorRing.visible = false;
   group.add(empFloorRing);
 
+  // King of the Pit (KOTH) glowing lotus control zone
+  const kothGroup = new THREE.Group();
+  const kothRing = new THREE.Mesh(
+    new THREE.TorusGeometry(1, 0.055, 10, 48).rotateX(Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.92, toneMapped: false })
+  );
+  const kothDisc = new THREE.Mesh(
+    new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xffb830, transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending })
+  );
+  const kothBeam = new THREE.Mesh(
+    new THREE.CylinderGeometry(1, 1, 6.5, 36, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.09, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })
+  );
+  kothBeam.position.y = 3.25;
+  kothGroup.add(kothRing, kothDisc, kothBeam);
+  kothGroup.position.y = 0.08;
+  kothGroup.visible = false;
+  group.add(kothGroup);
+
+  // Persistent floor hazards pool (oil slicks, burning puddles, Bhanwar Vortex singularities!)
+  const hazardMeshes = new Map<string, THREE.Group>();
+
   const sync = (
     pads: PowerPadState[],
     crane: CraneHazardState,
@@ -1677,8 +1705,84 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: Aren
     crates: ScrapCrate[] = [],
     mines: MineState[] = [],
     boostStrips: BoostStripState[] = [],
-    empRingRadius: number | null = null
+    empRingRadius: number | null = null,
+    hazards: FloorHazardState[] = [],
+    koth?: KothState,
+    isSumo = false
   ) => {
+    // Sumo Ring-Out lowers glass walls and drops the glowing neon boundary flush with the deck!
+    imBase.visible = !isSumo;
+    imGlass.visible = !isSumo;
+    imPost.visible = !isSumo;
+    imNeon.position.y = isSumo ? 0.14 - totalWallH : 0;
+
+    if (koth) {
+      kothGroup.visible = true;
+      kothGroup.position.set(koth.x, 0.08, koth.z);
+      kothGroup.scale.set(koth.radius, 1, koth.radius);
+      kothRing.rotation.z = time * 0.9;
+      (kothDisc.material as THREE.MeshBasicMaterial).opacity = 0.14 + Math.sin(time * 5.0) * 0.06;
+    } else {
+      kothGroup.visible = false;
+    }
+
+    const activeHzIds = new Set(hazards.map((h) => h.id));
+    for (const [id, hg] of hazardMeshes.entries()) {
+      if (!activeHzIds.has(id)) {
+        group.remove(hg);
+        hazardMeshes.delete(id);
+      }
+    }
+    for (const hz of hazards) {
+      let hg = hazardMeshes.get(hz.id);
+      if (!hg || hg.userData.kind !== hz.kind) {
+        if (hg) group.remove(hg);
+        hg = new THREE.Group();
+        hg.userData.kind = hz.kind;
+        if (hz.kind === "oil") {
+          const puddle = new THREE.Mesh(
+            new THREE.CircleGeometry(hz.radius, 24).rotateX(-Math.PI / 2),
+            new THREE.MeshPhysicalMaterial({ color: 0x0b0f17, roughness: 0.08, metalness: 0.85, clearcoat: 1.0, clearcoatRoughness: 0.04, transparent: true, opacity: 0.88 })
+          );
+          puddle.position.y = 0.045;
+          hg.add(puddle);
+        } else if (hz.kind === "fire") {
+          const flame = new THREE.Mesh(
+            new THREE.CircleGeometry(hz.radius, 24).rotateX(-Math.PI / 2),
+            new THREE.MeshBasicMaterial({ color: 0xff6b1a, transparent: true, opacity: 0.56, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
+          );
+          flame.position.y = 0.06;
+          const rim = new THREE.Mesh(
+            new THREE.TorusGeometry(hz.radius * 0.92, 0.12, 6, 28).rotateX(Math.PI / 2),
+            new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, toneMapped: false })
+          );
+          rim.position.y = 0.18;
+          hg.add(flame, rim);
+        } else {
+          // Bhanwar Vortex singularity orb + swirling violet ring!
+          const orb = new THREE.Mesh(
+            new THREE.SphereGeometry(0.68, 16, 12),
+            new THREE.MeshBasicMaterial({ color: 0x581c87, transparent: true, opacity: 0.9 })
+          );
+          orb.position.y = 1.05;
+          const swirl = new THREE.Mesh(
+            new THREE.TorusGeometry(hz.radius * 0.78, 0.14, 8, 36).rotateX(Math.PI / 2),
+            new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, toneMapped: false })
+          );
+          swirl.position.y = 0.16;
+          hg.add(orb, swirl);
+        }
+        group.add(hg);
+        hazardMeshes.set(hz.id, hg);
+      }
+      hg.position.set(hz.x, 0, hz.z);
+      if (hz.kind === "vortex") {
+        hg.rotation.y = time * 4.8;
+        hg.children[1].scale.setScalar(0.88 + Math.sin(time * 9.0) * 0.12);
+      } else if (hz.kind === "fire") {
+        (hg.children[0] as THREE.Mesh).scale.setScalar(0.95 + Math.sin(time * 14.0) * 0.06);
+      }
+    }
     if (typeof empRingRadius === "number" && empRingRadius > 0) {
       empWall.visible = true;
       empFloorRing.visible = true;

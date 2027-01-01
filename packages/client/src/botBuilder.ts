@@ -1833,6 +1833,9 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     toofan: "chassis_toofan",
     indra: "chassis_indra",
     hawa: "chassis_hawa",
+    kankal: "chassis_kankal",
+    garam: "chassis_garam",
+    pankh: "chassis_pankh",
     bijli: "chassis_toofan",
     kabadi: "chassis_lohar",
     garuda: "chassis_baagh",
@@ -1888,8 +1891,8 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
         sideGroup.add(glbSide);
       });
     }
-    if (loadout.side === "smoke_canisters") {
-      loadGlbPart("attachments/smoke_canisters", { __accent: livery.trim }, (glbSide) => {
+    if (loadout.side === "smoke_canisters" || loadout.side === "oil_slick" || loadout.side === "emp_baffle") {
+      loadGlbPart(`attachments/${loadout.side}`, { __accent: livery.trim }, (glbSide) => {
         hideOldSideBack();
         glbSide.scale.setScalar(1.04);
         sideGroup.add(glbSide);
@@ -1926,7 +1929,7 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
       });
     }
     // Upgrade remaining FRONT & UPPER weapons with beveled Bloodshot OpenPBR GLBs (aligned flush forward!)
-    const BLOODSHOT_EXTRA_FRONT = new Set(["kawach_shield", "spike_forks", "twin_blasters", "flame_plow", "chumbak_maw", "bouncer_bumper"]);
+    const BLOODSHOT_EXTRA_FRONT = new Set(["kawach_shield", "spike_forks", "twin_blasters", "flame_plow", "chumbak_maw", "bouncer_bumper", "hawa_cannon", "kanta_net"]);
     if (BLOODSHOT_EXTRA_FRONT.has(loadout.front)) {
       loadGlbPart(`weapons/${loadout.front}`, { __accent: livery.trim }, (glbFront) => {
         frontGroup.clear();
@@ -1935,7 +1938,7 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
         frontGroup.add(glbFront);
       });
     }
-    const BLOODSHOT_EXTRA_UPPER = new Set(["vajra_mortar", "railgun_lance", "charkha_flail"]);
+    const BLOODSHOT_EXTRA_UPPER = new Set(["vajra_mortar", "railgun_lance", "charkha_flail", "bhanwar_vortex", "aghor_beam"]);
     if (BLOODSHOT_EXTRA_UPPER.has(loadout.upper)) {
       loadGlbPart(`weapons/${loadout.upper}`, { __accent: livery.trim }, (glbUpper) => {
         upperGroup.clear();

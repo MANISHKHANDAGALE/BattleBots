@@ -19,6 +19,7 @@ import type {
   BotLoadout,
   BotState,
   FeedbackEvent,
+  GameMode,
   KoReason,
   MysteryItemType,
   PowerPadType,
@@ -319,7 +320,8 @@ export function createMatchState(
   arenaId: ArenaId = "mumbai_dockyard",
   arenaSize: ArenaSize = "standard",
   seed = 0x51a7c3,
-  aiDifficulty: AiDifficulty = "pro"
+  aiDifficulty: AiDifficulty = "pro",
+  gameMode: GameMode = "knockout"
 ): SimulationState {
   const sc = ARENA_SIZE_MULT[arenaSize] ?? 1.12;
   const bots: BotState[] = [];
@@ -336,18 +338,32 @@ export function createMatchState(
     bots.push(createBot(`ai_${idx}`, p.name, false, { ...p.loadout }, Math.PI * 0.5 + ((idx + 1) * Math.PI) / 2, sc));
   });
 
+  const kothScores: Record<string, number> = {};
+  for (const b of bots) kothScores[b.id] = 0;
+
   return {
     phase: "battle", // Instant action! No 3-second click mini-game blocking entry.
+    mode: gameMode,
     arenaId,
     arenaSize,
     aiDifficulty,
     time: 0,
-    timeRemaining: DEFAULT_REMOTE_CONFIG.matchDuration,
-    bots: bots.map((b) => ({ ...b, y: 0, deployTimer: 0.48 })),
+    timeRemaining: gameMode === "koth" ? 120 : DEFAULT_REMOTE_CONFIG.matchDuration,
+    bots: bots.map((b) => ({
+      ...b,
+      y: 0,
+      deployTimer: 0.48,
+      jumpCharges: b.loadout.body === "pankh" ? 2 : 0,
+    })),
     projectiles: [],
     pads: [
       { id: "pad_1", type: "overcharge", x: 0, z: 0, radius: 1.55, life: 16, cooldown: 0 },
     ],
+    hazards: [],
+    koth:
+      gameMode === "koth"
+        ? { x: 0, z: 0, radius: 4.8 * Math.min(1.25, sc), moveTimer: 22, scores: kothScores }
+        : undefined,
     nextProjId: 1,
     nextPadId: 2,
     nextMineId: 1,
@@ -806,9 +822,26 @@ function applyDamage(
   const closeCounterMult =
     isTargetDualRanged && attacker && Math.hypot(attacker.x - target.x, attacker.z - target.z) < 4.4 ? 1.18 : 1.0;
   const fairnessMult = attacker && !attacker.isPlayer && target.isPlayer ? 0.72 : 1.0;
+  // Garam Thermal Tank: heat ramps melee damage up to +28% (auto-vents at 100%)
+  const garamAtkMult =
+    attacker?.loadout.body === "garam" && !WEAPON_SPECS[attacker.loadout.upper]?.isRanged
+      ? 1 + Math.min(0.28, (attacker.heat ?? 0) * 0.0028)
+      : 1.0;
   // Global TTK pacing scale (0.62): longer, juicier brawls with more flips, wall slams & comebacks!
   const TTK_SCALE = 0.62;
-  const dmg = Math.max(1, Math.round(amount * shieldMult * armorMult * fairnessMult * closeCounterMult * TTK_SCALE));
+  const dmg = Math.max(1, Math.round(amount * shieldMult * armorMult * fairnessMult * closeCounterMult * garamAtkMult * TTK_SCALE));
+  if (attacker?.loadout.body === "garam" && (attacker.ventTimer ?? 0) <= 0) {
+    attacker.heat = Math.min(100, (attacker.heat ?? 0) + 11);
+    if (attacker.heat >= 100) {
+      attacker.ventTimer = 1.2;
+      attacker.heat = 28;
+      events.push({ type: "floatingText", x: attacker.x, y: 2.35, z: attacker.z, text: "STEAM VENT!", color: "#ff7a18", scale: 1.15 });
+      events.push({ type: "ringWave", x: attacker.x, z: attacker.z, color: "#cbd5e1", maxRadius: 3.4 });
+    }
+  }
+  if (target.loadout.body === "garam" && (target.ventTimer ?? 0) <= 0) {
+    target.heat = Math.min(100, (target.heat ?? 0) + 8);
+  }
   let comboMult = 1.0;
   let comboKbMult = 1.0;
   if (attacker) {
@@ -995,6 +1028,14 @@ function eliminateBot(
 }
 
 function rankBots(state: SimulationState): void {
+  if (state.mode === "koth" && state.koth) {
+    const scores = state.koth.scores;
+    const sorted = [...state.bots].sort(
+      (a, b) => (scores[b.id] ?? 0) - (scores[a.id] ?? 0) || b.damageDealt - a.damageDealt
+    );
+    sorted.forEach((b, i) => (b.rank = i + 1));
+    return;
+  }
   const alive = state.bots.filter((b) => b.alive);
   const dead = state.bots.filter((b) => !b.alive);
   alive.sort((a, b) => b.hp - a.hp || b.eliminations - a.eliminations);
@@ -1094,8 +1135,8 @@ export function stepSimulation(
     if (p.life <= 0) state.pads.splice(i, 1);
   }
 
-  // Update Crane Drop Hazard (2x faster + shrinking EMP ring during < 30s Sudden Death!)
-  const suddenDeath = state.mode !== "training" && state.timeRemaining < SUDDEN_DEATH_SEC;
+  // Update Crane Drop Hazard (2x faster + shrinking EMP ring during < 30s Sudden Death in knockout!)
+  const suddenDeath = (state.mode ?? "knockout") === "knockout" && state.timeRemaining < SUDDEN_DEATH_SEC;
   const empRingR = suddenDeath ? getSuddenDeathRingRadius(state.timeRemaining, state.arenaSize, cfg.arenaRadius) : null;
   const crane = state.crane;
   if (!crane.active) {
@@ -1210,11 +1251,40 @@ export function stepSimulation(
       (bot.overclockTimer > 0 ? 1.28 : 1) *
       (bot.overdriveTimer > 0 ? 1.25 : 1) *
       (bot.clutchActive ? 1.12 : 1) *
-      ((bot.cryoSlowTimer ?? 0) > 0 ? 0.76 : 1);
+      ((bot.cryoSlowTimer ?? 0) > 0 ? 0.76 : 1) *
+      ((bot.netTimer ?? 0) > 0 ? 0.5 : 1) *
+      ((bot.ventTimer ?? 0) > 0 ? 0.72 : 1);
     if ((bot.cryoSlowTimer ?? 0) > 0) bot.cryoSlowTimer = Math.max(0, (bot.cryoSlowTimer ?? 0) - dt);
     if ((bot.dashMineCd ?? 0) > 0) bot.dashMineCd = Math.max(0, (bot.dashMineCd ?? 0) - dt);
     if ((bot.smokeTimer ?? 0) > 0) bot.smokeTimer = Math.max(0, (bot.smokeTimer ?? 0) - dt);
     if ((bot.magnetTimer ?? 0) > 0) bot.magnetTimer = Math.max(0, (bot.magnetTimer ?? 0) - dt);
+    if ((bot.netTimer ?? 0) > 0) bot.netTimer = Math.max(0, (bot.netTimer ?? 0) - dt);
+    if ((bot.ventTimer ?? 0) > 0) bot.ventTimer = Math.max(0, (bot.ventTimer ?? 0) - dt);
+    if ((bot.baffleTimer ?? 0) > 0) {
+      bot.baffleTimer = Math.max(0, (bot.baffleTimer ?? 0) - dt);
+      // EMP Baffle dome: deletes enemy projectiles & disarms enemy mines within 4.8m!
+      for (let pi = state.projectiles.length - 1; pi >= 0; pi--) {
+        const pr = state.projectiles[pi];
+        if (pr.ownerId !== bot.id && Math.hypot(pr.x - bot.x, pr.z - bot.z) < 4.8) {
+          events.push({ type: "sparks", x: pr.x, y: pr.y, z: pr.z, color: "#00e5ff", count: 6, speed: 5 });
+          state.projectiles.splice(pi, 1);
+        }
+      }
+      for (let mi = state.mines.length - 1; mi >= 0; mi--) {
+        const mn = state.mines[mi];
+        if (mn.ownerId !== bot.id && Math.hypot(mn.x - bot.x, mn.z - bot.z) < 4.8) {
+          events.push({ type: "sparks", x: mn.x, y: 0.4, z: mn.z, color: "#00e5ff", count: 8, speed: 5 });
+          state.mines.splice(mi, 1);
+        }
+      }
+    }
+    if (bot.loadout.body === "garam" && (bot.heat ?? 0) > 0) {
+      const coolRate = bot.loadout.back === "cryo_vent" ? 20 : 6;
+      bot.heat = Math.max(0, (bot.heat ?? 0) - coolRate * dt);
+    }
+    if (bot.loadout.body === "pankh" && bot.y <= 0.05 && bot.vy <= 0.05) {
+      bot.jumpCharges = 2;
+    }
     if ((bot.burnTimer ?? 0) > 0) {
       bot.burnTimer = Math.max(0, (bot.burnTimer ?? 0) - dt);
       bot.burnTickCd = Math.max(0, (bot.burnTickCd ?? 0) - dt);
@@ -1256,15 +1326,29 @@ export function stepSimulation(
         bot.spinVel = 0;
       }
 
-      // Dash (with brief deflect frames!)
-      if (input.dash && bot.dashCd <= 0) {
+      // Dash / Pankh Double-Jump Thruster ([Space])
+      if (input.dash && bot.loadout.body === "pankh" && (bot.jumpCharges ?? 0) > 0 && (bot.dashCd <= 0 || bot.y > 0.2)) {
+        const isFirst = (bot.jumpCharges ?? 2) >= 2 && bot.y <= 0.1;
+        bot.jumpCharges = Math.max(0, (bot.jumpCharges ?? 1) - 1);
+        bot.dashCd = isFirst ? 0.45 : 1.9;
+        bot.vy = 11.4;
+        const jdx = input.moveX !== 0 || input.moveZ !== 0 ? input.moveX : Math.cos(bot.angle);
+        const jdz = input.moveX !== 0 || input.moveZ !== 0 ? input.moveZ : Math.sin(bot.angle);
+        const jlen = Math.hypot(jdx, jdz) || 1;
+        bot.vx += (jdx / jlen) * 10.5;
+        bot.vz += (jdz / jlen) * 10.5;
+        events.push({ type: "ringWave", x: bot.x, z: bot.z, color: "#7ce8ff", maxRadius: 2.4 });
+        events.push({ type: "sparks", x: bot.x, y: Math.max(0.2, bot.y), z: bot.z, color: "#7ce8ff", count: 10, speed: 6 });
+        events.push({ type: "soundEvent", cue: "dash" });
+      } else if (input.dash && bot.dashCd <= 0) {
         bot.dashCd = 2.3;
         bot.dashShieldTimer = 0.24;
         const dx = input.moveX !== 0 || input.moveZ !== 0 ? input.moveX : Math.cos(bot.angle);
         const dz = input.moveX !== 0 || input.moveZ !== 0 ? input.moveZ : Math.sin(bot.angle);
         const dlen = Math.hypot(dx, dz) || 1;
-        bot.vx += (dx / dlen) * 18.2;
-        bot.vz += (dz / dlen) * 18.2;
+        const netDashMult = (bot.netTimer ?? 0) > 0 ? 0.5 : 1.0;
+        bot.vx += (dx / dlen) * 18.2 * netDashMult;
+        bot.vz += (dz / dlen) * 18.2 * netDashMult;
         events.push({ type: "sparks", x: bot.x, y: 0.4, z: bot.z, color: "#72efdd", count: 10, speed: 5.5 });
         events.push({ type: "ringWave", x: bot.x, z: bot.z, color: "#72efdd", maxRadius: 2.0 });
         events.push({ type: "soundEvent", cue: "dash" });
@@ -1420,6 +1504,15 @@ export function stepSimulation(
               applyDamage(other, bot, 24, (dx / Math.max(0.1, d)) * 12, (dz / Math.max(0.1, d)) * 12, true, events, cfg);
             }
           }
+          // IGNITE! oil puddles near flame jets
+          for (const hz of state.hazards ?? []) {
+            if (hz.kind === "oil" && Math.hypot(hz.x - bot.x, hz.z - bot.z) < hz.radius + 6.8) {
+              hz.kind = "fire";
+              hz.life = Math.max(hz.life, 4.0);
+              events.push({ type: "ringWave", x: hz.x, z: hz.z, color: "#ff7a18", maxRadius: hz.radius * 1.4 });
+              events.push({ type: "floatingText", x: hz.x, y: 2.1, z: hz.z, text: "OIL IGNITED!", color: "#ff7a18", scale: 1.2 });
+            }
+          }
         } else if (sType === "buzz_saws") {
           const dirX = Math.cos(bot.angle);
           const dirZ = Math.sin(bot.angle);
@@ -1447,6 +1540,21 @@ export function stepSimulation(
           events.push({ type: "sparks", x: bot.x, y: 0.7, z: bot.z, color: "#e2e8f0", count: 16, speed: 5.2 });
           events.push({ type: "soundEvent", cue: "dash" });
           events.push({ type: "floatingText", x: bot.x, y: 2.2, z: bot.z, text: "SMOKE OUT!", color: "#e2e8f0", scale: 1.1 });
+        } else if (sType === "oil_slick") {
+          bot.sideCd = 6.2;
+          if (!state.hazards) state.hazards = [];
+          const ox = bot.x - Math.cos(bot.angle) * (bot.radius + 1.8);
+          const oz = bot.z - Math.sin(bot.angle) * (bot.radius + 1.8);
+          state.hazards.push({ id: `hz_${Math.floor(state.time * 1000)}_${state.hazards.length}`, ownerId: bot.id, kind: "oil", x: ox, z: oz, radius: 3.4, life: 9.0 });
+          events.push({ type: "ringWave", x: ox, z: oz, color: "#1e293b", maxRadius: 3.4 });
+          events.push({ type: "soundEvent", cue: "pad_pickup" });
+          events.push({ type: "floatingText", x: bot.x, y: 2.1, z: bot.z, text: "OIL SLICK!", color: "#cbd5e1", scale: 1.05 });
+        } else if (sType === "emp_baffle") {
+          bot.sideCd = 7.5;
+          bot.baffleTimer = 1.2;
+          events.push({ type: "ringWave", x: bot.x, z: bot.z, color: "#00e5ff", maxRadius: 4.8 });
+          events.push({ type: "soundEvent", cue: "emp" });
+          events.push({ type: "floatingText", x: bot.x, y: 2.2, z: bot.z, text: "EMP BAFFLE!", color: "#00e5ff", scale: 1.15 });
         } else {
           // Stock / skirts / spikes / wings: crisp deflect burst!
           bot.dashShieldTimer = 0.85;
@@ -1578,6 +1686,39 @@ export function stepSimulation(
               events.push({ type: "floatingText", x: other.x, y: 2.0, z: other.z, text: "MAGNET PULL!", color: "#38d9f5", scale: 1.05 });
             }
           }
+        } else if (fId === "hawa_cannon") {
+          // Compressed-air gust: zero base damage, huge knockback cone for Wall Slams & Ring-Outs!
+          events.push({ type: "ringWave", x: bot.x + dirX * 2.8, z: bot.z + dirZ * 2.8, color: "#7ce8ff", maxRadius: 4.4 });
+          events.push({ type: "sparks", x: bot.x + dirX * 1.4, y: 0.7, z: bot.z + dirZ * 1.4, color: "#e0f7ff", count: 16, speed: 12 });
+          events.push({ type: "soundEvent", cue: "dash" });
+          for (const other of state.bots) {
+            if (!other.alive || other.id === bot.id) continue;
+            const dx = other.x - bot.x;
+            const dz = other.z - bot.z;
+            const d = Math.hypot(dx, dz);
+            if (d > 0.2 && d < 9.5 && (dx * dirX + dz * dirZ) / d > 0.48) {
+              const push = (24 * (state.mode === "sumo" ? 1.28 : 1.0)) / Math.max(0.75, other.stats.mass);
+              other.vx += (dx / d) * push;
+              other.vz += (dz / d) * push;
+              other.lastHitBy = bot.id;
+              other.lastHitTimer = 4.0;
+              events.push({ type: "floatingText", x: other.x, y: 2.1, z: other.z, text: "GUST PUSH!", color: "#7ce8ff", scale: 1.1 });
+            }
+          }
+        } else if (fId === "kanta_net") {
+          state.projectiles.push({
+            id: allocProjId(state),
+            ownerId: bot.id,
+            x: bot.x + dirX * (bot.radius + 0.6),
+            y: 0.72,
+            z: bot.z + dirZ * (bot.radius + 0.6),
+            vx: dirX * 19,
+            vz: dirZ * 19,
+            life: 1.15,
+            damage: 9 * bot.stats.damage * rangedBusMult,
+            knockback: 4 * bot.stats.knockback,
+            color: "#facc15",
+          });
         } else if (fId === "harpoon_spear") {
           state.projectiles.push({
             id: allocProjId(state),
@@ -1622,7 +1763,33 @@ export function stepSimulation(
           });
         }
 
-        if (
+        if (bot.loadout.upper === "bhanwar_vortex") {
+          if (!state.hazards) state.hazards = [];
+          const vx = bot.x + dirX * 7.2;
+          const vz = bot.z + dirZ * 7.2;
+          state.hazards.push({ id: `hz_${Math.floor(state.time * 1000)}_${state.hazards.length}`, ownerId: bot.id, kind: "vortex", x: vx, z: vz, radius: 6.2, life: 2.2 });
+          events.push({ type: "ringWave", x: vx, z: vz, color: "#a855f7", maxRadius: 5.8 });
+          events.push({ type: "soundEvent", cue: "emp" });
+          events.push({ type: "floatingText", x: vx, y: 2.2, z: vz, text: "VORTEX!", color: "#c084fc", scale: 1.15 });
+        } else if (bot.loadout.upper === "aghor_beam") {
+          // Thermal cutting lance: consecutive ticks ramp damage 1x -> 2.4x!
+          const mult = (bot.overdriveTimer > 0 ? 1.35 : 1) * (1 + Math.min(1.4, bot.beamRamp ?? 0));
+          bot.beamRamp = Math.min(1.4, (bot.beamRamp ?? 0) + 0.22);
+          state.projectiles.push({
+            id: allocProjId(state),
+            ownerId: bot.id,
+            x: bot.x + dirX * (bot.radius + 0.55),
+            y: 0.9,
+            z: bot.z + dirZ * (bot.radius + 0.55),
+            vx: dirX * 36,
+            vz: dirZ * 36,
+            life: 0.38,
+            damage: 6.8 * bot.stats.damage * mult,
+            knockback: 2.6 * bot.stats.knockback,
+            color: "#ff4d29",
+          });
+          events.push({ type: "soundEvent", cue: "saw" });
+        } else if (
           bot.loadout.upper === "agni_rocket" ||
           bot.loadout.upper === "vajra_mortar" ||
           bot.loadout.upper === "railgun_lance" ||
@@ -1755,14 +1922,22 @@ export function stepSimulation(
     // === REAL ARCADE RC BOT TRACTION (eliminates ice-skating!) ===
     // Decompose velocity into forward & lateral along bot facing angle,
     // applying strong lateral tire grip so drifting & turning feel snappy!
+    let oilMult = 1.0;
+    for (const hz of state.hazards ?? []) {
+      if (hz.kind === "oil" && hz.ownerId !== bot.id && Math.hypot(bot.x - hz.x, bot.z - hz.z) < hz.radius) {
+        oilMult = 0.45;
+        break;
+      }
+    }
     const fwdX = Math.cos(bot.angle);
     const fwdZ = Math.sin(bot.angle);
     const rightX = -fwdZ;
     const rightZ = fwdX;
     const fwdSpeed = bot.vx * fwdX + bot.vz * fwdZ;
     const latSpeed = bot.vx * rightX + bot.vz * rightZ;
-    const fwdDamp = Math.exp(-(bot.y > 0.25 ? 0.8 : 2.35 * terrainFric) * dt);
-    const latGrip = Math.exp(-(bot.y > 0.25 ? 0.6 : 8.8 * terrainFric) * dt);
+    const isWalker = bot.loadout.body === "kankal";
+    const fwdDamp = Math.exp(-(bot.y > 0.25 ? 0.8 : (isWalker ? 4.8 : 2.35) * terrainFric * oilMult) * dt);
+    const latGrip = Math.exp(-(bot.y > 0.25 ? 0.6 : (isWalker ? 4.8 : 8.8) * terrainFric * oilMult) * dt);
     bot.vx = fwdX * fwdSpeed * fwdDamp + rightX * latSpeed * latGrip;
     bot.vz = fwdZ * fwdSpeed * fwdDamp + rightZ * latSpeed * latGrip;
 
@@ -1807,9 +1982,13 @@ export function stepSimulation(
       void prevBX; void prevBZ;
     }
 
-    // === SDF-BASED ENCLOSED STADIUM WALL BOUNCE (UNIQUE PER-STADIUM SHAPES!) ===
+    // === SDF-BASED ENCLOSED STADIUM WALL BOUNCE — OR SUMO RING-OUT! ===
     const sdf = sampleArenaSDF(bot.x, bot.z, arenaShape);
-    if (sdf.dist > -bot.radius) {
+    if (state.mode === "sumo" && sdf.dist > 0.65) {
+      const attacker = bot.lastHitBy ? state.bots.find((b) => b.id === bot.lastHitBy) ?? null : null;
+      eliminateBot(bot, attacker, "ring_out", events);
+      continue;
+    } else if (state.mode !== "sumo" && sdf.dist > -bot.radius) {
       const push = sdf.dist + bot.radius;
       const nx = sdf.nx;
       const nz = sdf.nz;
@@ -2227,12 +2406,27 @@ export function stepSimulation(
             hit = false;
             break;
           }
+          // Kanta Bola tether slow
+          if (p.color === "#facc15") {
+            bot.netTimer = Math.max(bot.netTimer ?? 0, 2.4);
+            events.push({ type: "floatingText", x: bot.x, y: 2.25, z: bot.z, text: "SNARED!", color: "#facc15", scale: 1.05 });
+          }
+          // Flame Plow ignites oil puddles near impact!
+          if (p.color === "#ff7a18") {
+            for (const hz of state.hazards ?? []) {
+              if (hz.kind === "oil" && Math.hypot(hz.x - p.x, hz.z - p.z) < hz.radius + 2.2) {
+                hz.kind = "fire";
+                hz.life = Math.max(hz.life, 4.0);
+                events.push({ type: "floatingText", x: hz.x, y: 2.0, z: hz.z, text: "IGNITE!", color: "#ff7a18", scale: 1.15 });
+              }
+            }
+          }
           applyDamage(
             bot,
             owner,
             p.damage,
-            (p.vx / speed) * p.knockback,
-            (p.vz / speed) * p.knockback,
+            (p.vx / speed) * p.knockback * (state.mode === "sumo" ? 1.28 : 1.0),
+            (p.vz / speed) * p.knockback * (state.mode === "sumo" ? 1.28 : 1.0),
             p.damage >= 15,
             events,
             cfg
@@ -2262,6 +2456,58 @@ export function stepSimulation(
     }
   }
 
+  // Update persistent floor hazards (oil slicks, burning puddles, Bhanwar Vortex singularities!)
+  if (state.hazards && state.hazards.length > 0) {
+    for (let hi = state.hazards.length - 1; hi >= 0; hi--) {
+      const hz = state.hazards[hi];
+      hz.life -= dt;
+      if (hz.kind === "vortex") {
+        // Pull enemy bots & mines inward!
+        for (const b of state.bots) {
+          if (!b.alive || b.id === hz.ownerId) continue;
+          const dx = hz.x - b.x;
+          const dz = hz.z - b.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 0.25 && d < hz.radius) {
+            b.vx += (dx / d) * 18.5 * dt;
+            b.vz += (dz / d) * 18.5 * dt;
+          }
+        }
+        for (const mn of state.mines) {
+          const dx = hz.x - mn.x;
+          const dz = hz.z - mn.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 0.2 && d < hz.radius) {
+            mn.x += (dx / d) * 6.5 * dt;
+            mn.z += (dz / d) * 6.5 * dt;
+          }
+        }
+      } else if (hz.kind === "fire") {
+        for (const b of state.bots) {
+          if (!b.alive) continue;
+          if (Math.hypot(b.x - hz.x, b.z - hz.z) < hz.radius) {
+            b.burnTimer = Math.max(b.burnTimer ?? 0, 1.0);
+          }
+        }
+      }
+      if (hz.life <= 0) {
+        if (hz.kind === "vortex") {
+          const owner = state.bots.find((b) => b.id === hz.ownerId) ?? null;
+          events.push({ type: "ringWave", x: hz.x, z: hz.z, color: "#c084fc", maxRadius: hz.radius });
+          events.push({ type: "sparks", x: hz.x, y: 0.9, z: hz.z, color: "#a855f7", count: 16, speed: 9 });
+          for (const b of state.bots) {
+            if (!b.alive || b.id === hz.ownerId) continue;
+            const d = Math.hypot(b.x - hz.x, b.z - hz.z);
+            if (d < hz.radius) {
+              applyDamage(b, owner, 16, 0, 0, true, events, cfg);
+            }
+          }
+        }
+        state.hazards.splice(hi, 1);
+      }
+    }
+  }
+
   // Training mode: auto-respawn dummy & player so practice never ends!
   if (state.mode === "training") {
     for (const b of state.bots) {
@@ -2278,6 +2524,58 @@ export function stepSimulation(
         b.clutchActive = false;
         b.deployTimer = 0.4;
       }
+    }
+    return;
+  }
+
+  // King of the Pit (KOTH) mode: relocate glowing lotus zone every 22s, tick solo holder toward 100 pts!
+  if (state.mode === "koth" && state.koth) {
+    const koth = state.koth;
+    // Fast respawn in KOTH so battles stay nonstop chaos
+    for (const b of state.bots) {
+      if (!b.alive) {
+        b.alive = true;
+        b.hp = b.maxHp;
+        const ang = nextRand(state) * Math.PI * 2;
+        const rr = 11;
+        b.x = Math.cos(ang) * rr;
+        b.z = Math.sin(ang) * rr;
+        b.y = 0;
+        b.vx = 0;
+        b.vy = 0;
+        b.vz = 0;
+        b.deployTimer = 0.4;
+      }
+    }
+    koth.moveTimer -= dt;
+    if (koth.moveTimer <= 0) {
+      koth.moveTimer = 22;
+      const a = nextRand(state) * Math.PI * 2;
+      const rad = 5.5 + nextRand(state) * 6.5;
+      koth.x = Math.cos(a) * rad;
+      koth.z = Math.sin(a) * rad;
+      events.push({ type: "ringWave", x: koth.x, z: koth.z, color: "#ffd166", maxRadius: koth.radius * 1.6 });
+      events.push({ type: "floatingText", x: koth.x, y: 2.2, z: koth.z, text: "ZONE MOVED!", color: "#ffd166", scale: 1.2 });
+    }
+    const inside = state.bots.filter((b) => b.alive && Math.hypot(b.x - koth.x, b.z - koth.z) <= koth.radius);
+    if (inside.length === 1) {
+      const holder = inside[0];
+      koth.scores[holder.id] = Math.min(100, (koth.scores[holder.id] ?? 0) + 9.5 * dt);
+      if (koth.scores[holder.id] >= 100) {
+        rankBots(state);
+        state.winnerId = holder.id;
+        state.phase = "gameover";
+        events.push({ type: "slowMo", scale: 0.28, ms: 650 });
+        events.push({ type: "soundEvent", cue: holder.isPlayer ? "victory" : "defeat" });
+        return;
+      }
+    }
+    if (state.timeRemaining <= 0) {
+      rankBots(state);
+      const winner = state.bots.find((b) => b.rank === 1) ?? null;
+      state.winnerId = winner?.id ?? null;
+      state.phase = "gameover";
+      events.push({ type: "soundEvent", cue: winner?.isPlayer ? "victory" : "defeat" });
     }
     return;
   }

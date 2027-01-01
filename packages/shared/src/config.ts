@@ -247,6 +247,8 @@ export const WEAPON_SPECS: Record<string, WeaponSpec> = {
   shock_cannon: { range: "MID", isRanged: true, fxColor: "#c77dff" },
   chumbak_maw: { range: "MID", isRanged: false, fxColor: "#38d9f5" },
   bouncer_bumper: { range: "COUNTER", isRanged: false, fxColor: "#ffd166" },
+  hawa_cannon: { range: "MID", isRanged: false, fxColor: "#7ce8ff" },
+  kanta_net: { range: "MID", isRanged: true, fxColor: "#facc15" },
   // Upper weapons
   aari_saw: { range: "MELEE", isRanged: false, fxColor: "#ffb830" },
   hathoda_hammer: { range: "MELEE", isRanged: false, fxColor: "#ff7a18" },
@@ -259,6 +261,8 @@ export const WEAPON_SPECS: Record<string, WeaponSpec> = {
   plasma_repeater: { range: "MID", isRanged: true, fxColor: "#00c2ff" },
   acid_lobber: { range: "MID", isRanged: true, fxColor: "#4ade80" },
   shrapnel_shotgun: { range: "MID", isRanged: true, fxColor: "#f59e0b" },
+  bhanwar_vortex: { range: "MID", isRanged: true, fxColor: "#a855f7" },
+  aghor_beam: { range: "MID", isRanged: true, fxColor: "#ff4d29" },
   byow_custom: { range: "CUSTOM", isRanged: false, fxColor: "#ffb830" },
 };
 
@@ -276,12 +280,15 @@ const CHASSIS_MW_CAP: Record<string, number> = {
   rakshasa: 122,
   gajraj: 120,
   indra: 118,
+  garam: 114,
   kabadi: 104,
   gizmo: 104,
   trishul: 102,
+  kankal: 102,
   lohar: 100,
   mayura: 98,
   bijli: 92,
+  pankh: 92,
   baagh: 90,
   garuda: 88,
   hawa: 88,
@@ -293,14 +300,16 @@ const PART_MW_COST: Record<string, number> = {
   phatak_wedge: 18, chakki_drum: 26, kawach_shield: 32, tala_flipper: 24,
   daant_crusher: 30, boulder_plow: 34, tesla_ram: 28, spike_forks: 22,
   twin_blasters: 30, harpoon_spear: 28, flame_plow: 28, shock_cannon: 28,
-  chumbak_maw: 26, bouncer_bumper: 30,
+  chumbak_maw: 26, bouncer_bumper: 30, hawa_cannon: 26, kanta_net: 24,
   // Upper
   aari_saw: 22, hathoda_hammer: 34, agni_rocket: 32, chakri_bar: 28,
   byow_custom: 26, vajra_mortar: 38, plasma_flail: 30, railgun_lance: 36,
   plasma_repeater: 28, acid_lobber: 30, shrapnel_shotgun: 26, charkha_flail: 32,
+  bhanwar_vortex: 34, aghor_beam: 32,
   // Side
   none: 0, side_skirts: 14, spike_rails: 12, blade_wings: 10,
   taser_coils: 18, grappler_hook: 16, flame_jets: 16, buzz_saws: 14, smoke_canisters: 10,
+  oil_slick: 14, emp_baffle: 18,
   // Back
   nitro_thrusters: 14, tail_spike: 10, reactive_shield: 18,
   mine_layer: 16, cryo_vent: 14, shock_anchors: 20,
