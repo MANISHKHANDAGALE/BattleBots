@@ -1,4 +1,4 @@
-import type { ArenaId, RemoteConfig } from "./types.js";
+import type { ArenaId, BotLoadout, RemoteConfig } from "./types.js";
 
 export type ArenaShape =
   | { kind: "circle"; radius: number }
@@ -261,6 +261,67 @@ export const WEAPON_SPECS: Record<string, WeaponSpec> = {
   shrapnel_shotgun: { range: "MID", isRanged: true, fxColor: "#f59e0b" },
   byow_custom: { range: "CUSTOM", isRanged: false, fxColor: "#ffb830" },
 };
+
+export type PowerTier = "AGILE" | "OPTIMAL" | "OVERLOAD";
+
+export interface PowerBudgetResult {
+  used: number;
+  capacity: number;
+  ratio: number;
+  tier: PowerTier;
+  speedMult: number;
+}
+
+const CHASSIS_MW_CAP: Record<string, number> = {
+  rakshasa: 122,
+  gajraj: 120,
+  indra: 118,
+  kabadi: 104,
+  gizmo: 104,
+  trishul: 102,
+  lohar: 100,
+  mayura: 98,
+  bijli: 92,
+  baagh: 90,
+  garuda: 88,
+  hawa: 88,
+  toofan: 84,
+};
+
+const PART_MW_COST: Record<string, number> = {
+  // Front
+  phatak_wedge: 18, chakki_drum: 26, kawach_shield: 32, tala_flipper: 24,
+  daant_crusher: 30, boulder_plow: 34, tesla_ram: 28, spike_forks: 22,
+  twin_blasters: 30, harpoon_spear: 28, flame_plow: 28, shock_cannon: 28,
+  chumbak_maw: 26, bouncer_bumper: 30,
+  // Upper
+  aari_saw: 22, hathoda_hammer: 34, agni_rocket: 32, chakri_bar: 28,
+  byow_custom: 26, vajra_mortar: 38, plasma_flail: 30, railgun_lance: 36,
+  plasma_repeater: 28, acid_lobber: 30, shrapnel_shotgun: 26, charkha_flail: 32,
+  // Side
+  none: 0, side_skirts: 14, spike_rails: 12, blade_wings: 10,
+  taser_coils: 18, grappler_hook: 16, flame_jets: 16, buzz_saws: 14, smoke_canisters: 10,
+  // Back
+  nitro_thrusters: 14, tail_spike: 10, reactive_shield: 18,
+  mine_layer: 16, cryo_vent: 14, shock_anchors: 20,
+};
+
+/**
+ * Reactor Power / Weight Budget (Armored Core VI EN Load — Introduction to Game Design).
+ * Rewards lightweight AGILE builds (+8% speed) and curbs stacking all heaviest S-tier parts (-10%).
+ */
+export function computePowerBudget(loadout: BotLoadout): PowerBudgetResult {
+  const capacity = CHASSIS_MW_CAP[loadout.body] ?? 100;
+  const used =
+    (PART_MW_COST[loadout.front] ?? 24) +
+    (PART_MW_COST[loadout.upper] ?? 26) +
+    (PART_MW_COST[loadout.side ?? "none"] ?? 0) +
+    (PART_MW_COST[loadout.back ?? "none"] ?? 0);
+  const ratio = used / capacity;
+  if (ratio < 0.78) return { used, capacity, ratio, tier: "AGILE", speedMult: 1.08 };
+  if (ratio <= 1.0) return { used, capacity, ratio, tier: "OPTIMAL", speedMult: 1.0 };
+  return { used, capacity, ratio, tier: "OVERLOAD", speedMult: 0.9 };
+}
 
 export const SUDDEN_DEATH_SEC = 30;
 

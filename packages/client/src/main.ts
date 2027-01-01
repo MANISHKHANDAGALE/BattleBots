@@ -21,6 +21,7 @@ import {
   applyQuantizedSnapshot,
   cloneSimForPrediction,
   computeCustomWeaponStats,
+  computePowerBudget,
   computeStats,
   getArenaShape,
   getSuddenDeathRingRadius,
@@ -194,6 +195,8 @@ const statHpEl = document.getElementById("stat-hp") as HTMLElement;
 const statSpeedEl = document.getElementById("stat-speed") as HTMLElement;
 const statPowerEl = document.getElementById("stat-power") as HTMLElement;
 const statWeightEl = document.getElementById("stat-weight") as HTMLElement;
+const statMwEl = document.getElementById("stat-mw") as HTMLElement;
+const mwTierLblEl = document.getElementById("mw-tier-lbl")!;
 
 const matchTimerEl = document.getElementById("match-timer")!;
 const aliveCountEl = document.getElementById("alive-count")!;
@@ -822,6 +825,12 @@ function applyStatBars(loadout: BotLoadout): void {
   statHpEl.title = `${Math.round(s.maxHp)} HP${dHp !== 0 ? ` (${fmt(dHp)})` : ""}`;
   statSpeedEl.title = `${s.speed.toFixed(1)} SPD${dSpd !== 0 ? ` (${fmt(dSpd)})` : ""}`;
   statPowerEl.title = `${s.damage.toFixed(2)} PWR${dPow !== 0 ? ` (${fmt(dPow)})` : ""}`;
+  const mw = computePowerBudget(loadout);
+  statMwEl.style.width = `${Math.min(100, mw.ratio * 100)}%`;
+  statMwEl.className = mw.tier.toLowerCase();
+  mwTierLblEl.className = `mw-tier ${mw.tier.toLowerCase()}`;
+  mwTierLblEl.textContent = mw.tier === "OVERLOAD" ? "HEAVY" : mw.tier;
+  statMwEl.title = `${mw.used} / ${mw.capacity} MW (${mw.tier}${mw.speedMult !== 1 ? ` ${mw.speedMult > 1 ? "+8%" : "-10%"} SPD` : ""})`;
 }
 
 function attachStatHoverPreview(btn: HTMLButtonElement, patch: Partial<BotLoadout>): void {
@@ -1793,6 +1802,39 @@ document.getElementById("training-btn")!.addEventListener("click", () => startMa
 document.getElementById("open-garage-btn")!.addEventListener("click", openGarage);
 document.getElementById("garage-back-btn")!.addEventListener("click", returnToMenu);
 document.getElementById("garage-play-btn")!.addEventListener("click", () => startMatch());
+document.getElementById("garage-testfire-btn")?.addEventListener("click", () => {
+  sound.unlock();
+  const ang = -previewRig.root.rotation.y;
+  const fx = Math.cos(ang);
+  const fz = Math.sin(ang);
+  const px = previewRig.root.position.x;
+  const py = previewRig.root.position.y;
+  const pz = previewRig.root.position.z;
+  const f = save.loadout.front;
+  const u = save.loadout.upper;
+  if (u === "railgun_lance") {
+    feedback.weaponFx.spawnBeam(px + fx * 0.9, py + 0.72, pz + fz * 0.9, px + fx * 9.5, py + 0.68, pz + fz * 9.5, 0x38d9f5, 0.12, 0.28);
+    feedback.weaponFx.spawnMuzzleFlash(px + fx * 0.95, py + 0.72, pz + fz * 0.95, 0x38d9f5, 1.8, 0.14);
+    sound.play("rocket");
+  } else if (f === "flame_plow" || save.loadout.side === "flame_jets") {
+    feedback.weaponFx.spawnFlameCone(px + fx * 1.1, py + 0.42, pz + fz * 1.1, ang, 0xff7a18, 3.2, 0.36);
+    sound.play("rocket");
+  } else if (u === "vajra_mortar") {
+    feedback.weaponFx.spawnMuzzleFlash(px + fx * 0.8, py + 1.0, pz + fz * 0.8, 0xffd166, 2.1, 0.18);
+    feedback.spawnSmoke(px + fx * 0.9, py + 1.1, pz + fz * 0.9, "#64748b", 2, 0.38, 1.4);
+    sound.play("crane_slam");
+  } else if (u === "aari_saw" || u === "chakri_bar" || u === "charkha_flail") {
+    feedback.weaponFx.spawnSwingArc(px, py + 0.7, pz, ang, 0xffb830, 1.45, 0.24);
+    feedback.emit([{ type: "sparks", x: px + fx * 1.2, y: py + 0.7, z: pz + fz * 1.2, color: "#ffb830", count: 14, speed: 6 }]);
+    sound.play("saw");
+  } else {
+    feedback.emit([{ type: "ringWave", x: px, z: pz, color: WEAPON_SPECS[f]?.fxColor ?? "#ffb830", maxRadius: 3.4 }]);
+    feedback.emit([{ type: "sparks", x: px + fx * 1.1, y: py + 0.65, z: pz + fz * 1.1, color: "#ffd166", count: 12, speed: 5.5 }]);
+    sound.play("hit_heavy");
+  }
+  previewRig.root.position.y = 0.36;
+  setTimeout(() => { if (phase === "garage") previewRig.root.position.y = 0.22; }, 120);
+});
 document.getElementById("garage-train-btn")!.addEventListener("click", () => startMatch(save.loadout, undefined, true));
 document.getElementById("hud-menu-btn")!.addEventListener("click", returnToMenu);
 document.getElementById("rematch-btn")!.addEventListener("click", () => {
@@ -1968,6 +2010,44 @@ document.querySelectorAll<HTMLButtonElement>(".diff-btn").forEach((btn) => {
     sound.play("pad_pickup");
   });
 });
+
+// 3 Persistent Loadout Preset Slots (localStorage: bb_loadout_slots_v1)
+const PRESET_SLOTS_KEY = "bb_loadout_slots_v1";
+const loadPresetSlots = (): Array<BotLoadout | null> => {
+  try {
+    const raw = localStorage.getItem(PRESET_SLOTS_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Array<BotLoadout | null>) : null;
+    if (Array.isArray(parsed) && parsed.length === 3) return parsed;
+  } catch { /* ignore */ }
+  return [null, null, null];
+};
+const presetSlots = loadPresetSlots();
+const syncPresetSlotButtons = () => {
+  document.querySelectorAll<HTMLButtonElement>(".slot-btn").forEach((btn) => {
+    const i = Number(btn.dataset.slot);
+    const slot = presetSlots[i];
+    btn.classList.toggle("saved", Boolean(slot));
+    btn.textContent = slot ? `S${i + 1}: ${slot.body.toUpperCase().slice(0, 3)}` : `S${i + 1}`;
+  });
+};
+document.querySelectorAll<HTMLButtonElement>(".slot-btn").forEach((btn) => {
+  btn.addEventListener("click", (ev) => {
+    sound.unlock();
+    const i = Number(btn.dataset.slot);
+    if (ev.shiftKey || !presetSlots[i]) {
+      presetSlots[i] = JSON.parse(JSON.stringify(save.loadout)) as BotLoadout;
+      localStorage.setItem(PRESET_SLOTS_KEY, JSON.stringify(presetSlots));
+      syncPresetSlotButtons();
+      sound.play("launch_perfect");
+      return;
+    }
+    save.loadout = JSON.parse(JSON.stringify(presetSlots[i]!)) as BotLoadout;
+    renderGarageOptions();
+    rebuildPreview();
+    sound.play("pad_pickup");
+  });
+});
+syncPresetSlotButtons();
 
 renderArenaPicker();
 renderGarageOptions();
@@ -2485,6 +2565,9 @@ function animate(now: number): void {
         }
         if ((b.smokeTimer ?? 0) > 0) {
           feedback.spawnSmoke(b.x + (Math.random() - 0.5) * 1.4, b.y + 0.72, b.z + (Math.random() - 0.5) * 1.4, "#cbd5e1", 2, 0.95, 1.85);
+        }
+        if ((b.burnTimer ?? 0) > 0) {
+          feedback.emit([{ type: "sparks", x: b.x + (Math.random() - 0.5) * 0.5, y: b.y + 0.72, z: b.z + (Math.random() - 0.5) * 0.5, color: "#ff7a18", count: 3, speed: 4.5 }]);
         }
       }
     }

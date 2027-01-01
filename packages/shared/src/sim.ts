@@ -4,6 +4,8 @@ import {
   ARENA_SIZE_MULT,
   DEFAULT_REMOTE_CONFIG,
   SUDDEN_DEATH_SEC,
+  WEAPON_SPECS,
+  computePowerBudget,
   getArenaShape,
   getSuddenDeathRingRadius,
   sampleArenaSDF,
@@ -807,11 +809,36 @@ function applyDamage(
   // Global TTK pacing scale (0.62): longer, juicier brawls with more flips, wall slams & comebacks!
   const TTK_SCALE = 0.62;
   const dmg = Math.max(1, Math.round(amount * shieldMult * armorMult * fairnessMult * closeCounterMult * TTK_SCALE));
-  target.hp = Math.max(0, target.hp - dmg);
+  let comboMult = 1.0;
+  let comboKbMult = 1.0;
+  if (attacker) {
+    const atkFront = attacker.loadout.front;
+    const atkUpper = attacker.loadout.upper;
+    // 1. SHATTER!: Cryo + heavy Hammer/Crusher
+    if ((target.cryoSlowTimer ?? 0) > 0 && (atkUpper === "hathoda_hammer" || atkFront === "daant_crusher")) {
+      target.cryoSlowTimer = 0;
+      comboMult = 1.6;
+      events.push({ type: "sparks", x: target.x, y: 0.9, z: target.z, color: "#7ce8ff", count: 16, speed: 9 });
+      events.push({ type: "floatingText", x: target.x, y: 2.55, z: target.z, text: "SHATTER! ×1.6", color: "#7ce8ff", scale: 1.25 });
+      events.push({ type: "soundEvent", cue: "hit_heavy" });
+    // 2. GRIND LOCK!: Magnetized + spinning blade shred
+    } else if ((target.magnetTimer ?? 0) > 0 && (atkUpper === "aari_saw" || atkUpper === "charkha_flail" || atkUpper === "chakri_bar")) {
+      comboMult = 1.25;
+      events.push({ type: "sparks", x: target.x, y: 0.85, z: target.z, color: "#ffd166", count: 10, speed: 7.5 });
+      events.push({ type: "floatingText", x: target.x, y: 2.4, z: target.z, text: "GRIND LOCK!", color: "#ffd166", scale: 1.05 });
+    // 3. SKEET SLAM!: Airborne target hit by ranged weapon
+    } else if (target.y > 0.35 && (WEAPON_SPECS[atkFront]?.isRanged || WEAPON_SPECS[atkUpper]?.isRanged)) {
+      comboMult = 1.35;
+      comboKbMult = 1.35;
+      events.push({ type: "floatingText", x: target.x, y: 2.65, z: target.z, text: "SKEET SLAM!", color: "#ff7a18", scale: 1.2 });
+    }
+  }
+  const finalDmg = Math.max(1, Math.round(dmg * comboMult));
+  target.hp = Math.max(0, target.hp - finalDmg);
   const bracedAnchor = target.loadout.back === "shock_anchors" && Math.hypot(target.vx, target.vz) < 4.8;
   const kbAnchorMult = bracedAnchor ? 0.48 : 1.0;
-  target.vx += (kbX * shieldMult * kbAnchorMult * (flankTag === "BLOCK" ? 0.55 : 1.0)) / Math.max(0.7, target.stats.mass);
-  target.vz += (kbZ * shieldMult * kbAnchorMult * (flankTag === "BLOCK" ? 0.55 : 1.0)) / Math.max(0.7, target.stats.mass);
+  target.vx += (kbX * comboKbMult * shieldMult * kbAnchorMult * (flankTag === "BLOCK" ? 0.55 : 1.0)) / Math.max(0.7, target.stats.mass);
+  target.vz += (kbZ * comboKbMult * shieldMult * kbAnchorMult * (flankTag === "BLOCK" ? 0.55 : 1.0)) / Math.max(0.7, target.stats.mass);
   // Angular spin impulse on side-swipes & heavy hits (Physics for Game Developers)
   if (attacker) {
     const fwdX = Math.cos(target.angle);
@@ -1177,7 +1204,9 @@ export function stepSimulation(
         : bot.isPlayer
         ? (playerInputOrMap as BotInput)
         : computeAiInput(bot, state, cfg);
+    const powerBudget = computePowerBudget(bot.loadout);
     const speedMult =
+      powerBudget.speedMult *
       (bot.overclockTimer > 0 ? 1.28 : 1) *
       (bot.overdriveTimer > 0 ? 1.25 : 1) *
       (bot.clutchActive ? 1.12 : 1) *
@@ -1185,6 +1214,16 @@ export function stepSimulation(
     if ((bot.cryoSlowTimer ?? 0) > 0) bot.cryoSlowTimer = Math.max(0, (bot.cryoSlowTimer ?? 0) - dt);
     if ((bot.dashMineCd ?? 0) > 0) bot.dashMineCd = Math.max(0, (bot.dashMineCd ?? 0) - dt);
     if ((bot.smokeTimer ?? 0) > 0) bot.smokeTimer = Math.max(0, (bot.smokeTimer ?? 0) - dt);
+    if ((bot.magnetTimer ?? 0) > 0) bot.magnetTimer = Math.max(0, (bot.magnetTimer ?? 0) - dt);
+    if ((bot.burnTimer ?? 0) > 0) {
+      bot.burnTimer = Math.max(0, (bot.burnTimer ?? 0) - dt);
+      bot.burnTickCd = Math.max(0, (bot.burnTickCd ?? 0) - dt);
+      if (bot.burnTickCd <= 0) {
+        bot.burnTickCd = 0.5;
+        bot.hp = Math.max(1, bot.hp - 3);
+        events.push({ type: "sparks", x: bot.x, y: 0.85, z: bot.z, color: "#ff7a18", count: 5, speed: 4.2 });
+      }
+    }
 
     // Passive Cryo Vent frost trail slows pursuing enemies directly behind!
     if (bot.loadout.back === "cryo_vent") {
@@ -1305,6 +1344,19 @@ export function stepSimulation(
                 });
               }
               events.push({ type: "floatingText", x: other.x, y: 2.35, z: other.z, text: "PARALYZED!", color: "#38d9f5", scale: 1.05 });
+              // SUPERCONDUCT!: Cryo + Taser chains shock across nearby bots!
+              if ((other.cryoSlowTimer ?? 0) > 0) {
+                other.cryoSlowTimer = 0;
+                events.push({ type: "floatingText", x: other.x, y: 2.65, z: other.z, text: "SUPERCONDUCT!", color: "#00f0ff", scale: 1.25 });
+                events.push({ type: "ringWave", x: other.x, z: other.z, color: "#00f0ff", maxRadius: 6.5 });
+                for (const chained of state.bots) {
+                  if (!chained.alive || chained.id === bot.id || chained.id === other.id) continue;
+                  if (Math.hypot(chained.x - other.x, chained.z - other.z) < 6.8) {
+                    chained.stunTimer = Math.max(chained.stunTimer, 0.55);
+                    applyDamage(chained, bot, 14, 0, 0, false, events, cfg);
+                  }
+                }
+              }
               applyDamage(other, bot, 18, (dx / Math.max(0.1, d)) * 7, (dz / Math.max(0.1, d)) * 7, false, events, cfg);
             }
           }
@@ -1355,7 +1407,16 @@ export function stepSimulation(
             const d = Math.hypot(dx, dz);
             if (d < 6.8 + other.radius) {
               other.stunTimer = Math.max(other.stunTimer, 0.45);
-              events.push({ type: "floatingText", x: other.x, y: 2.25, z: other.z, text: "BURN!", color: "#ff7a18", scale: 1.05 });
+              other.burnTimer = Math.max(other.burnTimer ?? 0, 3.5);
+              // FLASH IGNITION!: Flame hits Smoke cloud -> concussion shockwave!
+              if ((other.smokeTimer ?? 0) > 0) {
+                other.smokeTimer = 0;
+                events.push({ type: "ringWave", x: other.x, z: other.z, color: "#ffb830", maxRadius: 5.5 });
+                events.push({ type: "floatingText", x: other.x, y: 2.6, z: other.z, text: "FLASH IGNITION!", color: "#ffb830", scale: 1.25 });
+                applyDamage(other, bot, 18, (dx / Math.max(0.1, d)) * 10, (dz / Math.max(0.1, d)) * 10, true, events, cfg);
+              } else {
+                events.push({ type: "floatingText", x: other.x, y: 2.25, z: other.z, text: "IGNITE!", color: "#ff7a18", scale: 1.05 });
+              }
               applyDamage(other, bot, 24, (dx / Math.max(0.1, d)) * 12, (dz / Math.max(0.1, d)) * 12, true, events, cfg);
             }
           }
@@ -1512,6 +1573,7 @@ export function stepSimulation(
               const pull = 12.5 / Math.max(0.85, other.stats.mass);
               other.vx -= (dx / d) * pull;
               other.vz -= (dz / d) * pull;
+              other.magnetTimer = 2.4;
               events.push({ type: "sparks", x: other.x, y: 0.65, z: other.z, color: "#38d9f5", count: 8, speed: 5 });
               events.push({ type: "floatingText", x: other.x, y: 2.0, z: other.z, text: "MAGNET PULL!", color: "#38d9f5", scale: 1.05 });
             }
@@ -1715,11 +1777,37 @@ export function stepSimulation(
       bot.vz = (bot.vz / spd) * maxSpd;
     }
 
-    bot.x += bot.vx * dt;
-    bot.z += bot.vz * dt;
+    // Swept sub-step integration for high-speed dashes (prevents pillar/wall tunneling!)
+    const prevBX = bot.x;
+    const prevBZ = bot.z;
+    const moveStep = Math.hypot(bot.vx * dt, bot.vz * dt);
+    const subSteps = moveStep > 0.25 ? Math.min(4, Math.ceil(moveStep / 0.22)) : 1;
+    const subDt = dt / subSteps;
+    const arenaShape = getArenaShape(state.arenaId, state.arenaSize);
+    for (let sIdx = 0; sIdx < subSteps; sIdx++) {
+      bot.x += bot.vx * subDt;
+      bot.z += bot.vz * subDt;
+      for (const pillar of state.pillars) {
+        const pdx = bot.x - pillar.x;
+        const pdz = bot.z - pillar.z;
+        const pd = Math.hypot(pdx, pdz);
+        const minP = pillar.radius + bot.radius;
+        if (pd < minP && pd > 1e-4) {
+          const pnx = pdx / pd;
+          const pnz = pdz / pd;
+          bot.x = pillar.x + pnx * minP;
+          bot.z = pillar.z + pnz * minP;
+          const pvn = bot.vx * pnx + bot.vz * pnz;
+          if (pvn < 0) {
+            bot.vx -= pnx * pvn * 1.4;
+            bot.vz -= pnz * pvn * 1.4;
+          }
+        }
+      }
+      void prevBX; void prevBZ;
+    }
 
     // === SDF-BASED ENCLOSED STADIUM WALL BOUNCE (UNIQUE PER-STADIUM SHAPES!) ===
-    const arenaShape = getArenaShape(state.arenaId, state.arenaSize);
     const sdf = sampleArenaSDF(bot.x, bot.z, arenaShape);
     if (sdf.dist > -bot.radius) {
       const push = sdf.dist + bot.radius;

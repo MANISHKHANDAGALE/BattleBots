@@ -170,6 +170,8 @@ export type QuantizedBotTuple = [
   lastHitBy: string | 0,
   lastHitTimer: number,
   smokeTimer: number,
+  burnTimer: number,
+  magnetTimer: number,
 ];
 
 export type QuantizedProjectileTuple = [
@@ -306,6 +308,8 @@ export function encodeSnapshot(state: SimulationState): QuantizedSnapshot {
       bot.lastHitBy ?? 0,
       q2(bot.lastHitTimer),
       q2(bot.smokeTimer ?? 0),
+      q2(bot.burnTimer ?? 0),
+      q2(bot.magnetTimer ?? 0),
     ]),
     pr: state.projectiles.map((p): QuantizedProjectileTuple => [
       p.id,
@@ -413,6 +417,8 @@ export function applyQuantizedSnapshot(state: SimulationState, snap: QuantizedSn
     bot.lastHitBy = t[37] === 0 ? null : t[37];
     bot.lastHitTimer = t[38];
     bot.smokeTimer = t[39] ?? 0;
+    bot.burnTimer = t[40] ?? 0;
+    bot.magnetTimer = t[41] ?? 0;
   }
 
   state.projectiles = snap.pr.map((p) => ({

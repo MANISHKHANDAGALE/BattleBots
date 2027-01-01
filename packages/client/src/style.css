@@ -2375,6 +2375,56 @@ body.touch-edit-mode #touch-controls {
   gap: 6px;
   margin: 10px 0 12px;
 }
+
+/* === SPRINT B: REACTOR MW BUDGET BAR & 3 PRESET SLOTS === */
+.mw-row {
+  grid-template-columns: 36px 1fr 48px;
+}
+.mw-tier {
+  font-style: normal;
+  font-family: "Chakra Petch", sans-serif;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-align: right;
+  color: var(--hw-gold);
+}
+.mw-tier.agile { color: #38d9f5; }
+.mw-tier.overload { color: #ff3b5c; }
+#stat-mw.agile { background: linear-gradient(90deg, #0ea5e9, #38d9f5); }
+#stat-mw.overload { background: linear-gradient(90deg, #dc2626, #ff3b5c); }
+.slot-lbl {
+  margin-top: 9px;
+  margin-bottom: 5px;
+}
+.slot-hint {
+  font-weight: 500;
+  opacity: 0.62;
+  letter-spacing: 0.03em;
+}
+.preset-slots-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+.slot-btn {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--hw-line);
+  border-radius: 2px;
+  color: var(--hw-bone);
+  font-family: "Chakra Petch", sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 5px 4px;
+  cursor: pointer;
+}
+.slot-btn:hover { border-color: var(--hw-gold); }
+.slot-btn.saved {
+  background: rgba(255, 178, 77, 0.14);
+  border-color: rgba(255, 178, 77, 0.55);
+  color: var(--hw-gold);
+}
 .mvp-tile {
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--hw-line);

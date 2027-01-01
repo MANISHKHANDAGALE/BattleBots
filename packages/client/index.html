@@ -87,6 +87,7 @@
             <div class="stat-row"><span>SPEED</span><div class="bar"><i id="stat-speed"></i></div></div>
             <div class="stat-row"><span>POWER</span><div class="bar"><i id="stat-power"></i></div></div>
             <div class="stat-row"><span>WEIGHT</span><div class="bar"><i id="stat-weight"></i></div></div>
+            <div class="stat-row mw-row"><span>MW</span><div class="bar"><i id="stat-mw"></i></div><em id="mw-tier-lbl" class="mw-tier">OPT</em></div>
           </div>
           <div class="quick-arch-wrap">
             <div class="panel-label">QUICK LOADOUTS</div>
@@ -96,9 +97,16 @@
               <button class="arch-btn" data-arch="flipper">FLIPPER</button>
               <button class="arch-btn" data-arch="flanker">FLANKER</button>
             </div>
+            <div class="panel-label slot-lbl">SAVED SLOTS <span class="slot-hint">(Shift+Click saves)</span></div>
+            <div class="preset-slots-row">
+              <button class="slot-btn" data-slot="0">S1</button>
+              <button class="slot-btn" data-slot="1">S2</button>
+              <button class="slot-btn" data-slot="2">S3</button>
+            </div>
           </div>
         </div>
         <button id="garage-play-btn" class="cta-btn">PLAY NOW</button>
+        <button id="garage-testfire-btn" class="secondary-btn small-btn">TEST FIRE</button>
         <button id="garage-train-btn" class="secondary-btn small-btn">TEST IN TRAINING</button>
       </div>
 

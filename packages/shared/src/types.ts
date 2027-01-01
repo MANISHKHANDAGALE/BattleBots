@@ -172,6 +172,9 @@ export interface BotState {
   spinVel?: number;
   dashMineCd?: number;
   cryoSlowTimer?: number;
+  burnTimer?: number;
+  burnTickCd?: number;
+  magnetTimer?: number;
   smokeTimer?: number;
   aiState?: AiTacticState;
   aiStateTimer?: number;

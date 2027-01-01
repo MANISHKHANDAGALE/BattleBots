@@ -5,6 +5,7 @@ import {
   FRONT_LIST,
   UPPER_LIST,
   WEAPON_SPECS,
+  computePowerBudget,
   SUDDEN_DEATH_SEC,
   getArenaShape,
   getSuddenDeathRingRadius,
@@ -250,4 +251,47 @@ test("WEAPON_SPECS registry covers every Front and Upper weapon with zero drift"
   assert.equal(WEAPON_SPECS.bouncer_bumper.range, "COUNTER");
   assert.equal(WEAPON_SPECS.kawach_shield.range, "COUNTER");
   assert.equal(WEAPON_SPECS.charkha_flail.isFlail, true);
+});
+
+test("Reactor MW power budget rewards AGILE and penalizes OVERLOAD", () => {
+  const light = computePowerBudget({ body: "gajraj", front: "phatak_wedge", upper: "aari_saw", side: "none", back: "none", garage: "agni" });
+  const heavy = computePowerBudget({ body: "toofan", front: "boulder_plow", upper: "vajra_mortar", side: "taser_coils", back: "shock_anchors", garage: "agni" });
+  assert.equal(light.tier, "AGILE");
+  assert.ok(light.speedMult > 1.0);
+  assert.equal(heavy.tier, "OVERLOAD");
+  assert.ok(heavy.speedMult < 1.0);
+});
+
+test("Elemental SHATTER combo consumes Cryo and deals bonus damage", () => {
+  const hammerLoadout = { body: "lohar", front: "phatak_wedge", upper: "hathoda_hammer", garage: "agni" };
+  const normal = createMatchState(hammerLoadout, "ATK", "jaipur_stepwell", "standard", 31);
+  const cryo = createMatchState(hammerLoadout, "ATK", "jaipur_stepwell", "standard", 31);
+  for (const st of [normal, cryo]) {
+    st.bots[0].x = 0; st.bots[0].z = 0; st.bots[0].angle = 0; st.bots[0].deployTimer = 0;
+    st.bots[1].x = 2.6; st.bots[1].z = 0; st.bots[1].deployTimer = 0;
+  }
+  cryo.bots[1].cryoSlowTimer = 2.0;
+  const evNorm = [];
+  const evCryo = [];
+  stepSimulation(normal, 1 / 30, { ...EMPTY_INPUT, attack: true }, evNorm);
+  stepSimulation(cryo, 1 / 30, { ...EMPTY_INPUT, attack: true }, evCryo);
+  const dmgNorm = normal.bots[1].maxHp - normal.bots[1].hp;
+  const dmgCryo = cryo.bots[1].maxHp - cryo.bots[1].hp;
+  assert.ok(dmgCryo > dmgNorm, `SHATTER dmg (${dmgCryo}) must exceed normal hammer dmg (${dmgNorm})`);
+  assert.equal(cryo.bots[1].cryoSlowTimer, 0, "SHATTER must consume cryoSlowTimer");
+  assert.ok(evCryo.some((e) => e.type === "floatingText" && e.text.includes("SHATTER")), "SHATTER callout must emit");
+});
+
+test("Swept dash integration prevents tunneling through arena pillars", () => {
+  const st = createMatchState({ body: "hawa", front: "phatak_wedge", upper: "aari_saw", garage: "agni" }, "ME", "mumbai_dockyard", "standard", 12);
+  const p = st.pillars[0];
+  const me = st.bots[0];
+  me.deployTimer = 0;
+  me.x = p.x - p.radius - me.radius - 0.1;
+  me.z = p.z;
+  me.vx = 28; // extreme fast velocity trying to tunnel straight through pillar
+  me.vz = 0;
+  stepSimulation(st, 1 / 30, EMPTY_INPUT, []);
+  const distAfter = Math.hypot(me.x - p.x, me.z - p.z);
+  assert.ok(distAfter >= p.radius + me.radius - 0.05, `bot must not tunnel inside pillar (dist=${distAfter.toFixed(2)})`);
 });
