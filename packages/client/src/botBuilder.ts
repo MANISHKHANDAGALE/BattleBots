@@ -1853,21 +1853,45 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
         hideOldSideBack();
         glbBack.scale.setScalar(1.06);
         backGroup.add(glbBack);
-        // Persistent glowing additive afterburner cones for Bloodshot nitro_thrusters!
+        // Soft radial gradient plasma afterburner plumes for Bloodshot nitro_thrusters (zero hard cone edges!)
         if (loadout.back === "nitro_thrusters") {
+          const pCanvas = document.createElement("canvas");
+          pCanvas.width = 128;
+          pCanvas.height = 64;
+          const pctx = pCanvas.getContext("2d")!;
+          const pg = pctx.createLinearGradient(0, 32, 128, 32);
+          pg.addColorStop(0, "rgba(255,255,255,1.0)");
+          pg.addColorStop(0.28, "rgba(56,217,245,0.85)");
+          pg.addColorStop(0.72, "rgba(0,180,255,0.35)");
+          pg.addColorStop(1, "rgba(0,180,255,0.0)");
+          pctx.fillStyle = pg;
+          pctx.fillRect(0, 0, 128, 64);
+          const pMask = pctx.createRadialGradient(22, 32, 4, 52, 32, 62);
+          pMask.addColorStop(0, "rgba(255,255,255,1)");
+          pMask.addColorStop(1, "rgba(255,255,255,0)");
+          pctx.globalCompositeOperation = "destination-in";
+          pctx.fillStyle = pMask;
+          pctx.fillRect(0, 0, 128, 64);
+          const plumeTex = new THREE.CanvasTexture(pCanvas);
           const coreMat = new THREE.MeshBasicMaterial({
-            color: 0x38d9f5,
+            map: plumeTex,
             transparent: true,
-            opacity: 0.85,
+            opacity: 0.92,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
+            side: THREE.DoubleSide,
             toneMapped: false,
           });
+          const pGeo = new THREE.PlaneGeometry(1.15, 0.44);
+          pGeo.translate(-0.575, 0, 0); // anchor root flush at exhaust nozzle, stretching along -X!
           for (const zOff of [-0.42, 0.42]) {
-            const plume = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.92, 10).rotateZ(Math.PI / 2), coreMat);
-            plume.position.set(-1.38, 0.44, zOff);
-            backGroup.add(plume);
-            thrusterFlames.push(plume);
+            const pGroup = new THREE.Mesh(pGeo, coreMat);
+            pGroup.position.set(-1.12, 0.44, zOff);
+            const cross = new THREE.Mesh(pGeo, coreMat);
+            cross.rotation.x = Math.PI / 2;
+            pGroup.add(cross);
+            backGroup.add(pGroup);
+            thrusterFlames.push(pGroup);
           }
         }
       });
@@ -1932,11 +1956,15 @@ export function syncBotRig(rig: BotRig, bot: BotState, time: number): void {
     s.rotation.y = bot.spinPhase * 2.6;
   }
 
-  // Live nitro thruster flame stretch scaled by real bot speed & overdrive!
+  // Live nitro thruster flame stretch along -X axis scaled by real bot speed & overdrive!
   if (rig.thrusterFlames.length > 0) {
-    const flameScale = (bot.overdriveTimer > 0 ? 2.2 : 0.75 + Math.min(1.4, spd * 0.1)) * (0.9 + Math.sin(time * 38) * 0.14);
+    const flameLen = (bot.overdriveTimer > 0 ? 1.85 : 0.62 + Math.min(1.05, spd * 0.085)) * (0.88 + Math.sin(time * 42) * 0.16);
+    const flameW = (bot.overdriveTimer > 0 ? 1.32 : 0.92) * (0.94 + Math.cos(time * 31) * 0.08);
     for (const fl of rig.thrusterFlames) {
-      fl.scale.set(1, flameScale, 1);
+      fl.scale.set(flameLen, flameW, flameW);
+      if ((fl.material as THREE.MeshBasicMaterial).color) {
+        (fl.material as THREE.MeshBasicMaterial).color.setHex(bot.overdriveTimer > 0 ? 0xffd166 : 0xffffff);
+      }
     }
   }
 
@@ -1944,29 +1972,58 @@ export function syncBotRig(rig: BotRig, bot: BotState, time: number): void {
     if (
       bot.loadout.upper === "aari_saw" ||
       bot.loadout.upper === "chakri_bar" ||
-      bot.loadout.upper === "plasma_flail"
+      bot.loadout.upper === "plasma_flail" ||
+      bot.loadout.upper === "charkha_flail"
     ) {
-      rig.spinnerMesh.rotation.y = bot.spinPhase * (bot.loadout.upper === "chakri_bar" ? 2.1 : 1.7);
+      rig.spinnerMesh.rotation.y = bot.spinPhase * (bot.loadout.upper === "chakri_bar" || bot.loadout.upper === "charkha_flail" ? 2.25 : 1.75);
+      // Dynamic chain extension on charkha_flail as RPM/attack surges!
+      if (bot.loadout.upper === "charkha_flail") {
+        const ext = 0.88 + Math.min(0.42, spd * 0.025) + (bot.attackAnimTimer > 0 ? 0.24 : 0);
+        rig.spinnerMesh.scale.set(1, 1, ext);
+      }
     } else {
       rig.spinnerMesh.rotation.z = -bot.spinPhase * 1.3;
     }
   }
 
-  // Flipper arm / Crusher / Blasters / Ram unique 3-phase animations
+  // Flipper arm / Crusher / Blasters / Ram / Magnet unique 4-phase animations
   if (bot.loadout.front === "tala_flipper") {
     if (bot.attackAnimTimer > 0) {
       const u = 1 - bot.attackAnimTimer / 0.28; // 0..1 forward in time
-      const arc = u < 0.22 ? -0.14 * (u / 0.22) : Math.sin(((u - 0.22) / 0.78) * Math.PI) * 0.78;
+      // Anticipation dip -> explosive pneumatic snap -> slower hydraulic bleed-down return
+      const arc =
+        u < 0.18
+          ? -0.14 * (u / 0.18)
+          : u < 0.52
+          ? Math.sin(((u - 0.18) / 0.34) * (Math.PI * 0.5)) * 0.86
+          : 0.86 * (1 - (u - 0.52) / 0.48);
       rig.frontGroup.rotation.z = arc;
     } else {
       rig.frontGroup.rotation.z = 0;
     }
   } else if (bot.loadout.front === "daant_crusher") {
     rig.frontGroup.position.x = -0.22 + (bot.attackAnimTimer > 0 ? Math.sin((bot.attackAnimTimer / 0.28) * Math.PI) * 0.22 : 0);
-  } else if (bot.loadout.front === "twin_blasters" || bot.loadout.front === "tesla_ram") {
-    rig.frontGroup.position.x = -0.22 - (bot.attackAnimTimer > 0 ? Math.sin((bot.attackAnimTimer / 0.28) * Math.PI) * 0.14 : 0);
+    rig.frontGroup.scale.z = 1 - (bot.attackAnimTimer > 0 ? Math.sin((bot.attackAnimTimer / 0.28) * Math.PI) * 0.08 : 0);
+  } else if (bot.loadout.front === "twin_blasters") {
+    // Alternating left/right barrel kickback & yaw recoil!
+    if (bot.attackAnimTimer > 0) {
+      const p = bot.attackAnimTimer / 0.28;
+      const alt = Math.sin(time * 42) >= 0 ? 1 : -1;
+      rig.frontGroup.position.x = -0.22 - Math.sin(p * Math.PI) * 0.16;
+      rig.frontGroup.rotation.y = alt * 0.055 * p;
+    } else {
+      rig.frontGroup.position.x = -0.22;
+      rig.frontGroup.rotation.y = 0;
+    }
+  } else if (bot.loadout.front === "tesla_ram") {
+    const idleBuzz = Math.sin(time * 52) * 0.012;
+    rig.frontGroup.position.x = -0.22 + idleBuzz - (bot.attackAnimTimer > 0 ? Math.sin((bot.attackAnimTimer / 0.28) * Math.PI) * 0.14 : 0);
+  } else if (bot.loadout.front === "chumbak_maw") {
+    const pulse = bot.attackAnimTimer > 0 ? Math.sin((bot.attackAnimTimer / 0.28) * Math.PI) * 0.12 : Math.sin(time * 9) * 0.02;
+    rig.frontGroup.position.x = -0.22 + pulse;
   } else {
     rig.frontGroup.rotation.z = 0;
+    rig.frontGroup.scale.z = 1;
   }
 
   if (bot.attackAnimTimer > 0) {

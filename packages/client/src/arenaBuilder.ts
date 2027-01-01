@@ -887,6 +887,26 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: Aren
   const glassH = arenaId === "hyderabad_neon" ? 2.6 : 2.1;
   const totalWallH = baseH + glassH;
 
+  // Soft wall-to-floor ambient occlusion gradient strip (blends perimeter walls seamlessly into every deck!)
+  const aoCanvas = document.createElement("canvas");
+  aoCanvas.width = 16;
+  aoCanvas.height = 64;
+  const aox = aoCanvas.getContext("2d")!;
+  const aog = aox.createLinearGradient(0, 0, 0, 64);
+  aog.addColorStop(0, "rgba(0,0,0,0)");
+  aog.addColorStop(0.5, "rgba(0,0,0,0.46)");
+  aog.addColorStop(1, "rgba(0,0,0,0)");
+  aox.fillStyle = aog;
+  aox.fillRect(0, 0, 16, 64);
+  const wallAoMat = new THREE.MeshBasicMaterial({
+    map: new THREE.CanvasTexture(aoCanvas),
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    side: THREE.DoubleSide,
+  });
+
   for (let i = 0; i < outlinePts.length; i++) {
     const [x1, z1] = outlinePts[i];
     const [x2, z2] = outlinePts[(i + 1) % outlinePts.length];
@@ -903,6 +923,13 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: Aren
     bSeg.rotation.y = -ang;
     bSeg.receiveShadow = true;
     group.add(bSeg);
+
+    const aoStrip = new THREE.Mesh(new THREE.PlaneGeometry(segLen + 0.25, 1.55), wallAoMat);
+    aoStrip.rotation.order = "YXZ";
+    aoStrip.rotation.y = -ang;
+    aoStrip.rotation.x = -Math.PI / 2;
+    aoStrip.position.set(mx, 0.02, mz);
+    group.add(aoStrip);
 
     const gSeg = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.06, glassH, 0.08), wallGlassMat);
     gSeg.position.set(mx, baseH + glassH * 0.5, mz);

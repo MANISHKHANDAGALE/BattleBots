@@ -1768,6 +1768,8 @@ let accumulator = 0;
 let elapsed = 0;
 let lastNetSend = 0;
 
+const attackFxCooldown = new Map<string, number>();
+
 function animate(now: number): void {
   requestAnimationFrame(animate);
   const rawDt = Math.min(0.05, (now - lastTime) / 1000);
@@ -1881,29 +1883,95 @@ function animate(now: number): void {
           const rz = bot.z - Math.sin(bot.angle) * 1.25;
           feedback.weaponFx.spawnFlameCone(rx, bot.y + 0.36, rz, bot.angle + Math.PI, 0x7ce8ff, 2.1, 0.26);
         }
-        // Live curved swing arc ribbon + Railgun beam + Flame Plow cone on active weapon strike!
-        if (bot.attackAnimTimer > 0.22) {
+        // Live weapon micro-VFX & 4-phase ignition signatures (gated per-bot so every strike fires cleanly ONCE!)
+        const fxCd = Math.max(0, (attackFxCooldown.get(bot.id) ?? 0) - rawDt);
+        attackFxCooldown.set(bot.id, fxCd);
+        if (bot.attackAnimTimer > 0.22 && fxCd <= 0) {
+          attackFxCooldown.set(bot.id, 0.24);
+          const fxCos = Math.cos(bot.angle);
+          const fxSin = Math.sin(bot.angle);
           if (bot.loadout.upper === "aari_saw" || bot.loadout.upper === "chakri_bar") {
             feedback.weaponFx.spawnSwingArc(bot.x, bot.y + 0.68, bot.z, bot.angle, 0xffb830, bot.loadout.upper === "chakri_bar" ? 1.25 : 0.95, 0.16);
+          } else if (bot.loadout.upper === "charkha_flail") {
+            feedback.weaponFx.spawnSwingArc(bot.x, bot.y + 0.72, bot.z, bot.angle, 0xff9f1c, 1.48, 0.2);
+            feedback.weaponFx.spawnSwingArc(bot.x, bot.y + 0.72, bot.z, bot.angle + Math.PI, 0xffd166, 1.32, 0.18);
           } else if (bot.loadout.upper === "railgun_lance") {
+            const shape = getArenaShape(sim.arenaId, sim.arenaSize);
+            let endDist = 16;
+            for (let stepD = 2; stepD <= 16; stepD += 1.0) {
+              if (sampleArenaSDF(bot.x + fxCos * stepD, bot.z + fxSin * stepD, shape).dist >= -0.25) {
+                endDist = stepD;
+                break;
+              }
+            }
+            const ex = bot.x + fxCos * endDist;
+            const ez = bot.z + fxSin * endDist;
             feedback.weaponFx.spawnBeam(
-              bot.x, bot.y + 0.66, bot.z,
-              bot.x + Math.cos(bot.angle) * 16, bot.y + 0.62, bot.z + Math.sin(bot.angle) * 16,
+              bot.x + fxCos * 0.95, bot.y + 0.66, bot.z + fxSin * 0.95,
+              ex, bot.y + 0.62, ez,
               0x38d9f5, 0.11, 0.22
             );
-          } else if (bot.loadout.front === "flame_plow") {
+            feedback.emit([{ type: "sparks", x: ex, y: bot.y + 0.62, z: ez, color: "#38d9f5", count: 8, speed: 6.5 }]);
+            feedback.spawnSmoke(bot.x + fxCos * 1.15, bot.y + 0.66, bot.z + fxSin * 1.15, "#cbd5e1", 1, 0.22, 0.95);
+          } else if (bot.loadout.upper === "vajra_mortar") {
+            feedback.weaponFx.spawnMuzzleFlash(bot.x + fxCos * 0.85, bot.y + 0.95, bot.z + fxSin * 0.85, 0xffd166, 1.85, 0.14);
+            feedback.spawnSmoke(bot.x + fxCos * 0.85, bot.y + 1.0, bot.z + fxSin * 0.85, "#475569", 2, 0.32, 1.35);
+          } else if (bot.loadout.upper === "hathoda_hammer") {
+            feedback.weaponFx.spawnScorch(bot.x + fxCos * 1.35, bot.z + fxSin * 1.35, 1.85);
+            feedback.spawnSmoke(bot.x + fxCos * 1.35, 0.2, bot.z + fxSin * 1.35, "#94a3b8", 2, 0.35, 1.45);
+          }
+          if (bot.loadout.front === "flame_plow") {
             feedback.weaponFx.spawnFlameCone(
-              bot.x + Math.cos(bot.angle) * 1.15, bot.y + 0.28, bot.z + Math.sin(bot.angle) * 1.15,
+              bot.x + fxCos * 1.15, bot.y + 0.28, bot.z + fxSin * 1.15,
               bot.angle, 0xff5a18, 2.8, 0.24
             );
+          } else if (bot.loadout.front === "tala_flipper") {
+            // Compressed-CO2 pneumatic hiss puff from rear hinge!
+            feedback.spawnSmoke(bot.x + fxCos * 0.45, bot.y + 0.55, bot.z + fxSin * 0.45, "#e2e8f0", 2, 0.26, 1.05);
+          } else if (bot.loadout.front === "twin_blasters") {
+            // Alternating left/right cyan muzzle flashes!
+            const sideSign = Math.sin(elapsed * 42) >= 0 ? 1 : -1;
+            const mx = bot.x + fxCos * 1.4 - fxSin * 0.46 * sideSign;
+            const mz = bot.z + fxSin * 1.4 + fxCos * 0.46 * sideSign;
+            feedback.weaponFx.spawnMuzzleFlash(mx, bot.y + 0.44, mz, 0x38d9f5, 0.95, 0.08);
+          } else if (bot.loadout.front === "chumbak_maw") {
+            // Twin inward-pulling jagged cyan magnet flux filaments!
+            for (const s of [-0.52, 0.52]) {
+              const ax = bot.x + fxCos * 4.2 - fxSin * (s * 2.2);
+              const az = bot.z + fxSin * 4.2 + fxCos * (s * 2.2);
+              const bx = bot.x + fxCos * 1.35 - fxSin * s;
+              const bz = bot.z + fxSin * 1.35 + fxCos * s;
+              feedback.weaponFx.spawnBeam(ax, 0.42, az, bx, 0.42, bz, 0x38d9f5, 0.045, 0.16);
+            }
           }
+        }
+        // Subtle idle electric arc crackles snapping across Tesla Ram / Taser Coils prongs!
+        if ((bot.loadout.front === "tesla_ram" || bot.loadout.side === "taser_coils") && Math.random() < 0.025) {
+          const fxCos = Math.cos(bot.angle);
+          const fxSin = Math.sin(bot.angle);
+          const isFront = bot.loadout.front === "tesla_ram";
+          const dist = isFront ? 1.25 : 0.0;
+          const span = isFront ? 0.62 : 1.05;
+          feedback.weaponFx.spawnBeam(
+            bot.x + fxCos * dist - fxSin * span, bot.y + 0.48, bot.z + fxSin * dist + fxCos * span,
+            bot.x + fxCos * dist + fxSin * span, bot.y + 0.48, bot.z + fxSin * dist - fxCos * span,
+            0x38d9f5, 0.032, 0.11
+          );
         }
         if (spd > 8.0 && bot.y <= 0.1) {
           arena.addSkidMark(bot.x, bot.z, bot.angle);
-          if (Math.random() < 0.2) {
+          if (Math.random() < 0.22) {
             const rx = bot.x - Math.cos(bot.angle) * 0.85;
             const rz = bot.z - Math.sin(bot.angle) * 0.85;
-            feedback.spawnSmoke(rx, 0.12, rz, "#94a3b8", 1, 0.24, 0.95);
+            const dustColor =
+              sim.arenaId === "thar_scraplands" ? "#d99b52"
+              : sim.arenaId === "ladakh_glacier" ? "#e0f7ff"
+              : sim.arenaId === "sundarbans_mud" ? "#5c4d3a"
+              : sim.arenaId === "jaipur_stepwell" ? "#e5b887"
+              : sim.arenaId === "hyderabad_neon" ? "#67e8f9"
+              : sim.arenaId === "varanasi_ghat" ? "#f5c486"
+              : "#94a3b8";
+            feedback.spawnSmoke(rx, 0.12, rz, dustColor, 1, 0.24, 0.95);
           }
         }
       }
