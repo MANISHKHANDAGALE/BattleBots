@@ -38,6 +38,10 @@ export class SoundEngine {
   private bgmTimer: number | null = null;
   private bgmNextNoteTime = 0;
   private bgmStep = 0;
+  private engineOsc: OscillatorNode | null = null;
+  private engineSub: OscillatorNode | null = null;
+  private engineFilter: BiquadFilterNode | null = null;
+  private engineGain: GainNode | null = null;
   private readonly bpm = 126;
   private readonly lookaheadMs = 25;
   private readonly scheduleAheadS = 0.12;
@@ -234,6 +238,46 @@ export class SoundEngine {
       window.clearInterval(this.bgmTimer);
       this.bgmTimer = null;
     }
+    this.updateEngine(0, 0, false, false);
+  }
+
+  /**
+   * Velocity- and RPM-mapped continuous engine hum (GameDevBooks: Game Engine Architecture).
+   * Smoothly modulates pitch & filter cutoff via AudioParam.setTargetAtTime (zero zipper noise).
+   */
+  public updateEngine(speed: number, chargePct: number, active: boolean, overdrive: boolean): void {
+    if (this.muted || !active || !this.ctx || !this.sfxBus || this.ctx.state !== "running") {
+      if (this.engineGain && this.ctx) {
+        this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
+      }
+      return;
+    }
+    const ctx = this.ctx;
+    if (!this.engineOsc || !this.engineSub || !this.engineFilter || !this.engineGain) {
+      this.engineOsc = ctx.createOscillator();
+      this.engineSub = ctx.createOscillator();
+      this.engineFilter = ctx.createBiquadFilter();
+      this.engineGain = ctx.createGain();
+      this.engineOsc.type = "sawtooth";
+      this.engineSub.type = "triangle";
+      this.engineFilter.type = "lowpass";
+      this.engineFilter.Q.value = 1.8;
+      this.engineGain.gain.value = 0;
+      this.engineOsc.connect(this.engineFilter);
+      this.engineSub.connect(this.engineFilter);
+      this.engineFilter.connect(this.engineGain);
+      this.engineGain.connect(this.sfxBus);
+      this.engineOsc.start();
+      this.engineSub.start();
+    }
+    const t = ctx.currentTime;
+    const spdNorm = Math.min(1, Math.max(0, speed / 15));
+    const rpmNorm = Math.min(1, Math.max(0, chargePct / 100));
+    const baseFreq = 52 + spdNorm * 66 + rpmNorm * 28 + (overdrive ? 26 : 0);
+    this.engineOsc.frequency.setTargetAtTime(baseFreq, t, 0.06);
+    this.engineSub.frequency.setTargetAtTime(baseFreq * 0.5, t, 0.06);
+    this.engineFilter.frequency.setTargetAtTime(175 + spdNorm * 420 + rpmNorm * 210 + (overdrive ? 260 : 0), t, 0.08);
+    this.engineGain.gain.setTargetAtTime(0.016 + spdNorm * 0.032 + (overdrive ? 0.012 : 0), t, 0.09);
   }
 
   private duckMusic(durationS: number): void {

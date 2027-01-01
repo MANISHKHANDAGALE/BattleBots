@@ -197,6 +197,8 @@ const statWeightEl = document.getElementById("stat-weight") as HTMLElement;
 const matchTimerEl = document.getElementById("match-timer")!;
 const aliveCountEl = document.getElementById("alive-count")!;
 const pingPillEl = document.getElementById("ping-pill")!;
+const hitArcEl = document.getElementById("hit-arc") as HTMLElement;
+const goMvpGridEl = document.getElementById("go-mvp-grid") as HTMLElement;
 const rematchBtnEl = document.getElementById("rematch-btn") as HTMLButtonElement;
 const rematchStatusEl = document.getElementById("rematch-status")!;
 const botCardsEl = document.getElementById("bot-cards")!;
@@ -846,6 +848,9 @@ function rebuildPreview(): void {
 
 let lastPlayerHp = -1;
 let dmgFlashTimer = 0;
+let hitArcTimer = 0;
+let hitArcDeg = 0;
+const tmpCamFwd = new THREE.Vector3();
 let hullSmokeAccum = 0;
 let activeModeLabel: string | undefined;
 
@@ -1276,6 +1281,17 @@ function showGameOver(state: SimulationState): void {
   }
 
   const sorted = [...state.bots].sort((a, b) => a.rank - b.rank);
+  const mvpBot = [...state.bots].sort(
+    (a, b) => (b.damageDealt + b.eliminations * 120) - (a.damageDealt + a.eliminations * 120)
+  )[0];
+  const mSec = Math.max(1, Math.round(state.time));
+  const mStr = `${String(Math.floor(mSec / 60)).padStart(2, "0")}:${String(mSec % 60).padStart(2, "0")}`;
+  goMvpGridEl.innerHTML = `
+    <div class="mvp-tile crown"><span>MATCH MVP</span><strong>${mvpBot?.name ?? player.name}</strong></div>
+    <div class="mvp-tile"><span>YOUR DAMAGE</span><strong>${Math.round(player.damageDealt)}</strong></div>
+    <div class="mvp-tile"><span>ELIMINATIONS</span><strong>${player.eliminations} KO</strong></div>
+    <div class="mvp-tile"><span>MATCH TIME</span><strong>${mStr}</strong></div>
+  `;
   goScoreboardEl.innerHTML = sorted
     .map(
       (b) =>
@@ -2241,6 +2257,10 @@ function animate(now: number): void {
       if (Math.random() < 0.35) {
         feedback.spawnSmoke(p.x, p.y, p.z, p.color, 1, 0.14, 0.55);
       }
+      // Ground landing telegraph ring ahead of heavy mortar shells for PvP readability
+      if (p.damage >= 16 && p.knockback >= 11 && p.life < 1.8 && Math.random() < 0.12) {
+        feedback.weaponFx.spawnLandingRing(p.x + p.vx * 0.25, p.z + p.vz * 0.25, 2.3, p.color, 0.22);
+      }
     }
 
     const empRingR =
@@ -2396,16 +2416,45 @@ function animate(now: number): void {
     }
   }
 
-  // Low-HP danger pulse + damage-taken edge flash + wounded hull smoke (HUD/VFX 2.0)
+  // Low-HP danger pulse + damage-taken edge flash + directional hit arc + dynamic engine hum
   const localP = sim?.bots.find((b) => b.isPlayer);
+  sound.updateEngine(
+    localP ? Math.hypot(localP.vx, localP.vz) : 0,
+    localP ? localP.charge : 0,
+    Boolean(localP && localP.alive && phase === "battle"),
+    Boolean(localP && localP.overdriveTimer > 0)
+  );
   document.body.classList.toggle("low-hp", Boolean(localP && localP.alive && phase === "battle" && localP.hp < localP.maxHp * 0.28));
   if (localP && localP.alive && phase === "battle") {
     if (lastPlayerHp > 0 && localP.hp < lastPlayerHp - 0.5) {
       dmgFlashTimer = 0.26;
+      const attacker = localP.lastHitBy ? sim?.bots.find((b) => b.id === localP.lastHitBy) : null;
+      if (attacker) {
+        camera.getWorldDirection(tmpCamFwd);
+        const fLen = Math.hypot(tmpCamFwd.x, tmpCamFwd.z) || 1;
+        const fx = tmpCamFwd.x / fLen;
+        const fz = tmpCamFwd.z / fLen;
+        const rx = -fz;
+        const rz = fx;
+        const dx = attacker.x - localP.x;
+        const dz = attacker.z - localP.z;
+        const fDot = dx * fx + dz * fz;
+        const rDot = dx * rx + dz * rz;
+        hitArcDeg = (Math.atan2(rDot, fDot) * 180) / Math.PI;
+        hitArcTimer = 0.48;
+      }
     }
     lastPlayerHp = localP.hp;
   } else {
     lastPlayerHp = -1;
+    hitArcTimer = 0;
+  }
+  if (hitArcTimer > 0) {
+    hitArcTimer = Math.max(0, hitArcTimer - rawDt);
+    hitArcEl.style.transform = `rotate(${hitArcDeg.toFixed(1)}deg)`;
+    hitArcEl.style.opacity = String(Math.min(1, hitArcTimer / 0.24));
+  } else {
+    hitArcEl.style.opacity = "0";
   }
   if (dmgFlashTimer > 0) {
     dmgFlashTimer = Math.max(0, dmgFlashTimer - rawDt);
@@ -2415,12 +2464,32 @@ function animate(now: number): void {
     hullSmokeAccum += rawDt;
     if (hullSmokeAccum >= 0.16) {
       hullSmokeAccum = 0;
+      const railShape = getArenaShape(sim.arenaId, sim.arenaSize);
       for (const b of sim.bots) {
         if (!b.alive) continue;
+        // Pre-fire railgun_lance targeting laser telegraph when ready to fire
+        if (b.loadout.upper === "railgun_lance" && b.attackCd > 0 && b.attackCd < 0.22) {
+          const rCos = Math.cos(b.angle);
+          const rSin = Math.sin(b.angle);
+          let endD = 15;
+          for (let sd = 2; sd <= 15; sd += 1.5) {
+            if (sampleArenaSDF(b.x + rCos * sd, b.z + rSin * sd, railShape).dist >= -0.25) {
+              endD = sd;
+              break;
+            }
+          }
+          feedback.weaponFx.spawnTelegraphLine(b.x + rCos * 0.9, b.y + 0.66, b.z + rSin * 0.9, b.x + rCos * endD, b.y + 0.62, b.z + rSin * endD, 0x38d9f5, 0.15);
+        }
         const hpRatio = b.hp / Math.max(1, b.maxHp);
-        if (hpRatio < 0.52) {
-          const dark = hpRatio < 0.28 ? "#374151" : "#6b7280";
-          feedback.spawnSmoke(b.x + (Math.random() - 0.5) * 0.4, b.y + 0.65, b.z + (Math.random() - 0.5) * 0.4, dark, 1, hpRatio < 0.28 ? 0.8 : 0.55, 1.35);
+        if (hpRatio < 0.7 && Math.random() < 0.35) {
+          feedback.emit([{ type: "sparks", x: b.x + (Math.random() - 0.5) * 0.4, y: b.y + 0.65, z: b.z + (Math.random() - 0.5) * 0.4, color: "#ffb830", count: 2, speed: 3.4 }]);
+        }
+        if (hpRatio < 0.45) {
+          const dark = hpRatio < 0.22 ? "#1f2937" : "#6b7280";
+          feedback.spawnSmoke(b.x + (Math.random() - 0.5) * 0.4, b.y + 0.65, b.z + (Math.random() - 0.5) * 0.4, dark, 1, hpRatio < 0.22 ? 0.85 : 0.52, 1.35);
+        }
+        if (hpRatio < 0.22 && Math.random() < 0.65) {
+          feedback.emit([{ type: "sparks", x: b.x, y: b.y + 0.82, z: b.z, color: "#38d9f5", count: 3, speed: 4.8 }]);
         }
       }
     }

@@ -44,6 +44,13 @@ interface FlashLight {
   maxIntensity: number;
 }
 
+interface LandingRing {
+  mesh: THREE.Mesh;
+  life: number;
+  maxLife: number;
+  radius: number;
+}
+
 const UP_Y = new THREE.Vector3(0, 1, 0);
 
 function makeSoftGlowTexture(): THREE.CanvasTexture {
@@ -170,6 +177,7 @@ export class WeaponFxPool {
   private flames: FlamePulse[] = [];
   private flashes: MuzzleFlash[] = [];
   private lights: FlashLight[] = [];
+  private landingRings: LandingRing[] = [];
   private tmpA = new THREE.Vector3();
   private tmpB = new THREE.Vector3();
   private tmpDir = new THREE.Vector3();
@@ -252,6 +260,23 @@ export class WeaponFxPool {
     const scorchTex = new THREE.CanvasTexture(scorchCanvas);
     const scorchGeo = new THREE.PlaneGeometry(1, 1);
     scorchGeo.rotateX(-Math.PI / 2);
+    const ringGeo = new THREE.RingGeometry(0.76, 1.0, 32);
+    ringGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 8; i++) {
+      const rMat = new THREE.MeshBasicMaterial({
+        color: 0xffb830,
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const rMesh = new THREE.Mesh(ringGeo, rMat);
+      rMesh.position.y = 0.08;
+      rMesh.visible = false;
+      this.scene.add(rMesh);
+      this.landingRings.push({ mesh: rMesh, life: 0, maxLife: 0.5, radius: 2.2 });
+    }
     for (let i = 0; i < 16; i++) {
       const mat = new THREE.MeshBasicMaterial({
         map: scorchTex,
@@ -458,6 +483,48 @@ export class WeaponFxPool {
     this.spawnMuzzleFlash(x, y, z, color, 1.05, 0.11);
   }
 
+  /** Thin additive pre-fire targeting laser for railgun_lance windup readability. */
+  public spawnTelegraphLine(
+    x1: number,
+    y1: number,
+    z1: number,
+    x2: number,
+    y2: number,
+    z2: number,
+    color = 0x38d9f5,
+    duration = 0.16
+  ): void {
+    const slot = this.beams.find((b) => b.life <= 0) ?? this.beams[0];
+    this.tmpA.set(x1, y1, z1);
+    this.tmpB.set(x2, y2, z2);
+    this.tmpDir.subVectors(this.tmpB, this.tmpA);
+    const len = Math.max(0.2, this.tmpDir.length());
+    slot.mesh.position.copy(this.tmpA).add(this.tmpB).multiplyScalar(0.5);
+    slot.mesh.quaternion.setFromUnitVectors(UP_Y, this.tmpDir.normalize());
+    slot.mesh.scale.set(0.025, len, 0.025);
+    const mat = slot.mesh.material as THREE.MeshBasicMaterial;
+    mat.color.set(color);
+    mat.opacity = 0.55;
+    slot.mesh.visible = true;
+    slot.bolt.visible = false;
+    slot.baseRadius = 0.028;
+    slot.life = duration;
+    slot.maxLife = duration;
+  }
+
+  /** Pulsing ground target telegraph ring for incoming mortar shells. */
+  public spawnLandingRing(x: number, z: number, radius = 2.6, color: number | string = 0xff9f1c, duration = 0.35): void {
+    const slot = this.landingRings.find((r) => r.life <= 0) ?? this.landingRings[0];
+    slot.mesh.position.set(x, 0.085, z);
+    slot.mesh.scale.setScalar(radius);
+    (slot.mesh.material as THREE.MeshBasicMaterial).color.set(color);
+    (slot.mesh.material as THREE.MeshBasicMaterial).opacity = 0.65;
+    slot.radius = radius;
+    slot.life = duration;
+    slot.maxLife = duration;
+    slot.mesh.visible = true;
+  }
+
   public update(dt: number): void {
     this.clock += dt;
     for (const b of this.beams) {
@@ -532,6 +599,17 @@ export class WeaponFxPool {
       const f = l.life / l.maxLife;
       l.light.intensity = l.maxIntensity * f * f;
     }
+    for (const r of this.landingRings) {
+      if (r.life <= 0) continue;
+      r.life -= dt;
+      if (r.life <= 0) {
+        r.mesh.visible = false;
+        continue;
+      }
+      const f = r.life / r.maxLife;
+      r.mesh.scale.setScalar(r.radius * (0.72 + (1 - f) * 0.28));
+      (r.mesh.material as THREE.MeshBasicMaterial).opacity = f * 0.62;
+    }
   }
 
   public clear(): void {
@@ -541,5 +619,6 @@ export class WeaponFxPool {
     for (const fl of this.flames) { fl.life = 0; fl.mesh.visible = false; }
     for (const f of this.flashes) { f.life = 0; f.sprite.visible = false; }
     for (const l of this.lights) { l.life = 0; l.light.visible = false; }
+    for (const r of this.landingRings) { r.life = 0; r.mesh.visible = false; }
   }
 }
