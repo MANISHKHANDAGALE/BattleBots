@@ -1,7 +1,20 @@
 import type { CustomWeaponSpec } from "./byow.js";
 
 export type ArchetypeId = "hamla" | "tikau" | "deewar" | "jugaad";
-export type GarageId = "agni" | "bijli" | "pawan" | "mitti" | "dhatu";
+export type GarageId =
+  | "agni"
+  | "bijli"
+  | "pawan"
+  | "mitti"
+  | "dhatu"
+  | "kaal"
+  | "sona"
+  | "neel"
+  | "rang"
+  | "barf"
+  | "rust";
+export type SkinPrintId = "none" | "hazard" | "carbon" | "camo" | "mandala" | "tiger";
+export type SkinFinishId = "metallic" | "matte" | "chrome" | "anodized";
 export type BodyId =
   | "lohar"
   | "baagh"
@@ -76,6 +89,8 @@ export interface BotLoadout {
   side?: SideId;
   back?: BackId;
   garage: GarageId;
+  skinPrint?: SkinPrintId;
+  skinFinish?: SkinFinishId;
   customWeapon?: CustomWeaponSpec;
 }
 
@@ -325,5 +340,6 @@ export interface SimulationState {
   nextProjId?: number;
   nextPadId?: number;
   nextMineId?: number;
+  rngState?: number;
 }
 

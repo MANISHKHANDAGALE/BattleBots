@@ -30,6 +30,15 @@ function allocMineId(state: SimulationState): string {
   return `mine_${n}`;
 }
 
+/** Deterministic Mulberry32 PRNG stored directly on SimulationState (Game Engine Architecture). */
+export function nextRand(state: SimulationState): number {
+  let t = ((state.rngState ?? 0x9e3779b9) + 0x6d2b79f5) | 0;
+  state.rngState = t;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
 function createBot(id: string, name: string, isPlayer: boolean, loadout: BotLoadout, angle: number, spawnScale = 1.0): BotState {
   const stats = computeStats(loadout);
   const spawnR = 10.5 * spawnScale;
@@ -296,11 +305,19 @@ export function createMatchState(
   playerLoadout: BotLoadout,
   playerName = "YOU",
   arenaId: ArenaId = "mumbai_dockyard",
-  arenaSize: ArenaSize = "standard"
+  arenaSize: ArenaSize = "standard",
+  seed = 0x51a7c3
 ): SimulationState {
   const sc = ARENA_SIZE_MULT[arenaSize] ?? 1.12;
   const bots: BotState[] = [];
-  const shuffled = [...AI_PRESETS].sort(() => Math.random() - 0.5).slice(0, 3);
+  let s = seed | 0;
+  const seedRand = () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), s | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const shuffled = [...AI_PRESETS].sort(() => seedRand() - 0.5).slice(0, 3);
   bots.push(createBot("player", playerName, true, { ...playerLoadout }, Math.PI * 0.5, sc));
   shuffled.forEach((p, idx) => {
     bots.push(createBot(`ai_${idx}`, p.name, false, { ...p.loadout }, Math.PI * 0.5 + ((idx + 1) * Math.PI) / 2, sc));
@@ -320,6 +337,7 @@ export function createMatchState(
     nextProjId: 1,
     nextPadId: 2,
     nextMineId: 1,
+    rngState: seed | 0,
     pillars: createArenaPillars(arenaId).map((p) => ({ ...p, x: p.x * sc, z: p.z * sc })),
     crates: createScrapCrates(false, arenaId).map((c) => ({ ...c, x: c.x * sc, z: c.z * sc })),
     mines: [],
@@ -443,8 +461,8 @@ export function computeAiInput(bot: BotState, state: SimulationState, cfg: Remot
     }
   }
 
-  // Low HP patch (human-like hesitation — less spammy than before!)
-  if (bot.hp < bot.maxHp * 0.34 && bot.patchCd <= 0 && Math.random() < 0.04) {
+  // Low HP patch (deterministic hesitation — less spammy!)
+  if (bot.hp < bot.maxHp * 0.34 && bot.patchCd <= 0 && nextRand(state) < 0.04) {
     input.patch = true;
   }
 
@@ -529,21 +547,21 @@ export function computeAiInput(bot: BotState, state: SimulationState, cfg: Remot
       input.moveZ += (dirX * 0.58 * flankSign) + dirZ * 0.22;
     }
 
-    if (d < 3.4 && bot.attackCd <= 0 && Math.random() < 0.085) {
+    if (d < 3.4 && bot.attackCd <= 0 && nextRand(state) < 0.085) {
       input.attack = true;
-    } else if (isMid && d < 10.5 && bot.attackCd <= 0 && Math.random() < 0.055) {
+    } else if (isMid && d < 10.5 && bot.attackCd <= 0 && nextRand(state) < 0.055) {
       input.attack = true;
-    } else if (isLong && d < 17.5 && bot.attackCd <= 0 && Math.random() < 0.065) {
+    } else if (isLong && d < 17.5 && bot.attackCd <= 0 && nextRand(state) < 0.065) {
       input.attack = true;
     }
 
-    if (d > 4.5 && d < 8.0 && bot.dashCd <= 0 && Math.random() < 0.008) {
+    if (d > 4.5 && d < 8.0 && bot.dashCd <= 0 && nextRand(state) < 0.008) {
       input.dash = true;
     }
-    if (d < 3.6 && bot.empCd <= 0 && Math.random() < 0.006) {
+    if (d < 3.6 && bot.empCd <= 0 && nextRand(state) < 0.006) {
       input.emp = true;
     }
-    if (bot.charge >= 100 && d < 4.5 && Math.random() < 0.03) {
+    if (bot.charge >= 100 && d < 4.5 && nextRand(state) < 0.03) {
       input.overdrive = true;
     }
   }
@@ -651,7 +669,7 @@ function applyDamage(
   }
   // Subtle physical spin-kick torque on side impacts
   if (isHeavy) {
-    target.angle += (Math.random() - 0.5) * 0.32;
+    target.angle += Math.sin(target.x * 13.7 + target.z * 7.3 + target.hp) * 0.16;
   }
 
   // Airborne pop / flipper toss physics — grounded & weighty!
@@ -873,9 +891,9 @@ export function stepSimulation(
   if (state.padSpawnTimer <= 0 && state.pads.length < 3) {
     state.padSpawnTimer = cfg.padSpawnInterval;
     const types: PowerPadType[] = ["overcharge", "repair", "magnet"];
-    const type = types[Math.floor(Math.random() * types.length)];
-    const a = Math.random() * Math.PI * 2;
-    const r = 2.0 + Math.random() * 5.8;
+    const type = types[Math.floor(nextRand(state) * types.length)];
+    const a = nextRand(state) * Math.PI * 2;
+    const r = 2.0 + nextRand(state) * 5.8;
     state.pads.push({
       id: allocPadId(state),
       type,
@@ -900,10 +918,10 @@ export function stepSimulation(
     crane.cooldown -= dt;
     if (crane.cooldown <= 0) {
       const aliveBots = state.bots.filter((b) => b.alive);
-      const pick = aliveBots[Math.floor(Math.random() * aliveBots.length)];
+      const pick = aliveBots[Math.floor(nextRand(state) * aliveBots.length)];
       crane.active = true;
-      crane.x = pick ? pick.x * 0.7 : (Math.random() - 0.5) * 8;
-      crane.z = pick ? pick.z * 0.7 : (Math.random() - 0.5) * 8;
+      crane.x = pick ? pick.x * 0.7 : (nextRand(state) - 0.5) * 8;
+      crane.z = pick ? pick.z * 0.7 : (nextRand(state) - 0.5) * 8;
       crane.timer = crane.maxTimer;
       crane.cooldown = cfg.craneCooldown;
     }
@@ -1619,7 +1637,7 @@ export function stepSimulation(
         events.push({ type: "soundEvent", cue: "pad_pickup" });
         if (c.reward === "mystery") {
           const items: MysteryItemType[] = ["rocket", "mine", "shield", "spike"];
-          const picked = items[Math.floor(Math.random() * items.length)];
+          const picked = items[Math.floor(nextRand(state) * items.length)];
           bot.heldItem = picked;
           events.push({ type: "floatingText", x: c.x, y: 1.8, z: c.z, text: `${picked.toUpperCase()}!`, color: "#c77dff", scale: 1.15 });
         } else if (c.reward === "charge") {
@@ -1655,7 +1673,7 @@ export function stepSimulation(
         const dx = other.x - bot.x;
         const dz = other.z - bot.z;
         const d = Math.hypot(dx, dz);
-        if (d < 3.55 && Math.random() < 0.08) {
+        if (d < 3.55 && nextRand(state) < 0.08) {
           other.stunTimer = Math.max(other.stunTimer, 0.25);
           events.push({ type: "sparks", x: (bot.x + other.x) * 0.5, y: 0.9, z: (bot.z + other.z) * 0.5, color: "#38d9f5", count: 8, speed: 7 });
           events.push({ type: "floatingText", x: other.x, y: 2.0, z: other.z, text: "ZAP!", color: "#38d9f5", scale: 0.95 });
@@ -1695,7 +1713,7 @@ export function stepSimulation(
         if (d > 3.0 && d < 8.4) {
           other.vx += (dx / d) * 18.0 * dt * 6;
           other.vz += (dz / d) * 18.0 * dt * 6;
-          if (Math.random() < 0.14) {
+          if (nextRand(state) < 0.14) {
             events.push({ type: "sparks", x: (bot.x + other.x) * 0.5, y: 0.85, z: (bot.z + other.z) * 0.5, color: "#ffd166", count: 4, speed: 4 });
             events.push({ type: "floatingText", x: other.x, y: 2.0, z: other.z, text: "GRAPPLED!", color: "#ffd166", scale: 0.95 });
           }
@@ -1803,6 +1821,13 @@ export function stepSimulation(
           a.vz -= (jImp / a.stats.mass) * nz;
           b.vx += (jImp / b.stats.mass) * nx;
           b.vz += (jImp / b.stats.mass) * nz;
+          // Glancing bot-vs-bot angular spin torque (Physics for Game Developers: τ = r × J)
+          const tx = -nz;
+          const tz = nx;
+          const relTan = relVx * tx + relVz * tz;
+          const spinKick = Math.max(-3.8, Math.min(3.8, relTan * 0.22));
+          a.spinVel = Math.max(-9.5, Math.min(9.5, (a.spinVel ?? 0) - spinKick / Math.max(0.8, a.stats.mass)));
+          b.spinVel = Math.max(-9.5, Math.min(9.5, (b.spinVel ?? 0) + spinKick / Math.max(0.8, b.stats.mass)));
 
           // Ramming + active FRONT-WEAPON contact damage (works on bumps & weapon rams!)
           const impactSpeed = -relAlongNormal;

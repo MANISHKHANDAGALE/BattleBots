@@ -13,6 +13,8 @@ import {
   FRONT_LIST,
   LIVERY_LIST,
   SIDE_PARTS,
+  SKIN_FINISHES,
+  SKIN_PRINTS,
   STRINGS,
   UPPER_LIST,
   computeCustomWeaponStats,
@@ -916,7 +918,7 @@ function renderGarageOptions(): void {
 
   liveryOptionsEl.innerHTML = "";
   for (const liv of LIVERY_LIST) {
-    const owned = save.unlockedLiveries.includes(liv.id);
+    const owned = save.unlockedLiveries.includes(liv.id) || liv.cost === 0;
     const btn = document.createElement("button");
     btn.className = `swatch${save.loadout.garage === liv.id ? " active" : ""}`;
     btn.style.background = `linear-gradient(135deg, ${liv.primary} 60%, ${liv.trim} 100%)`;
@@ -940,6 +942,42 @@ function renderGarageOptions(): void {
       sound.play(owned ? "pad_pickup" : "launch_perfect");
     };
     liveryOptionsEl.appendChild(btn);
+  }
+
+  const printOptionsEl = document.getElementById("print-options");
+  if (printOptionsEl) {
+    printOptionsEl.innerHTML = "";
+    for (const pr of SKIN_PRINTS) {
+      const btn = document.createElement("button");
+      btn.className = `paint-chip${(save.loadout.skinPrint ?? "none") === pr.id ? " active" : ""}`;
+      btn.textContent = pr.name;
+      btn.onclick = () => {
+        sound.unlock();
+        save.loadout.skinPrint = pr.id;
+        renderGarageOptions();
+        rebuildPreview();
+        sound.play("pad_pickup");
+      };
+      printOptionsEl.appendChild(btn);
+    }
+  }
+
+  const finishOptionsEl = document.getElementById("finish-options");
+  if (finishOptionsEl) {
+    finishOptionsEl.innerHTML = "";
+    for (const fin of SKIN_FINISHES) {
+      const btn = document.createElement("button");
+      btn.className = `paint-chip${(save.loadout.skinFinish ?? "metallic") === fin.id ? " active" : ""}`;
+      btn.textContent = fin.name;
+      btn.onclick = () => {
+        sound.unlock();
+        save.loadout.skinFinish = fin.id;
+        renderGarageOptions();
+        rebuildPreview();
+        sound.play("pad_pickup");
+      };
+      finishOptionsEl.appendChild(btn);
+    }
   }
 }
 

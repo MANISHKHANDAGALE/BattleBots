@@ -1826,6 +1826,11 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
       glbChassis.scale.setScalar(1.08);
       glbChassis.position.set(0, 0.0, 0);
       bodyGroup.add(glbChassis);
+    }, {
+      skinPrint: loadout.skinPrint,
+      skinFinish: loadout.skinFinish,
+      primaryColor: livery.primary,
+      trimColor: livery.trim,
     });
     // Upgrade SIDE & BACK boxy attachments with Bloodshot OpenPBR GLBs mounted on dedicated animated groups!
     const hideOldSideBack = () => {
