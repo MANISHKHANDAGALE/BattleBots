@@ -268,9 +268,9 @@ const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerH
 camera.position.set(0, 14, 18);
 
 // BloodStudio 3-point stadium rig: per-arena mood presets updated dynamically in switchArena()
-const hemiLight = new THREE.HemisphereLight(0xffe9c7, 0x101c2e, 0.34);
+const hemiLight = new THREE.HemisphereLight(0xffe9c7, 0x101c2e, 0.42);
 scene.add(hemiLight);
-const sun = new THREE.DirectionalLight(0xffe1ad, 2.35);
+const sun = new THREE.DirectionalLight(0xfff1d6, 2.4);
 sun.position.set(14, 26, 12);
 sun.castShadow = true;
 sun.shadow.mapSize.set(IS_MOBILE ? 1024 : 2048, IS_MOBILE ? 1024 : 2048);
@@ -284,7 +284,7 @@ sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.035;
 scene.add(sun);
 scene.add(sun.target);
-const rim = new THREE.DirectionalLight(0x22d8ff, 1.35);
+const rim = new THREE.DirectionalLight(0x38e2ff, 1.45);
 rim.position.set(-16, 11, -16);
 scene.add(rim);
 

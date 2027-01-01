@@ -179,21 +179,44 @@ export function loadGlbPart(
             isPainted = true;
           }
         }
-        // Always upgrade PBR reflection contrast & normal relief so curved armor never reads flat/milky!
-        const clonedMat = mat.clone();
-        clonedMat.envMapIntensity = clonedMat.metalness > 0.45 ? 1.65 : 1.05;
-        if (clonedMat.normalMap) clonedMat.normalScale.set(1.25, 1.25);
-        if (tint) clonedMat.color.set(tint);
-        if (isPainted && finishCfg) {
-          clonedMat.metalness = finishCfg.metalness;
-          clonedMat.roughness = finishCfg.roughness;
+        // Upgrade hard-surface GLB materials:
+        // - Painted livery panels -> MeshPhysicalMaterial automotive clearcoat metallic lacquer!
+        // - Brushed steel/chrome -> crisp high-contrast studio reflection (envMapIntensity = 1.85)!
+        const useClearcoat = isPainted && pbr?.skinFinish !== "matte";
+        const upgraded: THREE.MeshStandardMaterial = useClearcoat
+          ? new THREE.MeshPhysicalMaterial({
+              name: mat.name,
+              color: mat.color.clone(),
+              map: mat.map,
+              normalMap: mat.normalMap,
+              roughnessMap: mat.roughnessMap,
+              metalnessMap: mat.metalnessMap,
+              emissive: mat.emissive.clone(),
+              emissiveMap: mat.emissiveMap,
+              emissiveIntensity: mat.emissiveIntensity,
+              metalness: finishCfg ? finishCfg.metalness : 0.36,
+              roughness: finishCfg ? finishCfg.roughness : 0.22,
+              clearcoat: 1.0,
+              clearcoatRoughness: 0.06,
+              reflectivity: 0.9,
+              envMapIntensity: 1.55,
+            })
+          : mat.clone();
+        if (!useClearcoat) {
+          upgraded.envMapIntensity = upgraded.metalness > 0.45 ? 1.85 : 1.15;
+          if (isPainted && finishCfg) {
+            upgraded.metalness = finishCfg.metalness;
+            upgraded.roughness = finishCfg.roughness;
+          }
         }
+        if (upgraded.normalMap) upgraded.normalScale.set(1.3, 1.3);
+        if (tint) upgraded.color.set(tint);
         if (isPainted && printTex) {
-          clonedMat.color.set("#ffffff");
-          clonedMat.map = printTex;
-          clonedMat.needsUpdate = true;
+          upgraded.color.set("#ffffff");
+          upgraded.map = printTex;
+          upgraded.needsUpdate = true;
         }
-        mesh.material = clonedMat;
+        mesh.material = upgraded;
       }
     });
     return clone;
