@@ -540,6 +540,7 @@ let queuedUlt = false;
 let streakTimer: number | null = null;
 
 function pushKillFeed(killer: string, victim: string, reason: string, streak: number): void {
+  arena.triggerCrowdHype(1.0);
   const toast = document.createElement("div");
   toast.className = "kf-toast";
   toast.innerHTML = `<strong>${killer}</strong> KO'D ${victim} <span>[${reason.toUpperCase().replace("_", " ")}]</span>`;
@@ -1254,6 +1255,7 @@ function showGameOver(state: SimulationState): void {
 
   const player = state.bots.find((b) => b.isPlayer)!;
   const won = state.winnerId === player.id;
+  arena.triggerCrowdHype(won ? 1.0 : 0.7);
   if (won) crazyGames.happyTime();
   const s = STRINGS[save.lang];
   goTitleEl.textContent = won ? s.victory : s.defeat;

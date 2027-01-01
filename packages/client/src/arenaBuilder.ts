@@ -538,6 +538,7 @@ export interface ArenaRig {
     boostStrips?: BoostStripState[],
     empRingRadius?: number | null
   ) => void;
+  triggerCrowdHype: (intensity?: number) => void;
   addSkidMark: (x: number, z: number, angle: number) => void;
 }
 
@@ -776,67 +777,186 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: Aren
   banner.position.y = 2.1;
   group.add(banner);
 
-  // === SCULPTED ANIMATED STADIUM CROWD (384 fans — Capsule Torso + Sphere Head + Cheer Glow Sticks, 3 draw calls!) ===
-  const crowdCount = 384;
-  const torsoGeo = new THREE.CapsuleGeometry(0.22, 0.36, 4, 8);
-  const torsoMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, metalness: 0.08 });
+  // === AUDIENCE SYSTEM 2.0 (Grounded 3-Tier Moulded Seats + 5-Part Reactive Fans + Flags + Camera Flashes) ===
+  const ARENA_CROWD_PALETTES: Record<ArenaId, { jerseys: number[]; sticks: number[]; hats: number[]; seat: number }> = {
+    mumbai_dockyard: { jerseys: [0xff7a18, 0x0284c7, 0xf8fafc, 0xfbbf24, 0x1e40af], sticks: [0xffb830, 0x00e5ff, 0xf8fafc], hats: [0x111827, 0xff7a18, 0x0284c7, 0xf59e0b], seat: 0x142033 },
+    thar_scraplands: { jerseys: [0xd97706, 0x9a3412, 0xfde68a, 0x7c2d12, 0xe5e7eb], sticks: [0xffb830, 0xff5a36, 0xfde68a], hats: [0x1c1917, 0xb45309, 0x991b1b, 0x44403c], seat: 0x2c1d14 },
+    jaipur_stepwell: { jerseys: [0xdb2777, 0xf59e0b, 0x2563eb, 0xfdf2f8, 0xf97316], sticks: [0xff6b9d, 0xfbbf24, 0x60a5fa], hats: [0x1f2937, 0xdb2777, 0xf59e0b, 0x7c3aed], seat: 0x2a1826 },
+    hyderabad_neon: { jerseys: [0x06b6d4, 0xc026d3, 0x6366f1, 0xf1f5f9, 0xec4899], sticks: [0x00f0ff, 0xe879f9, 0x818cf8], hats: [0x0f172a, 0x06b6d4, 0xd946ef, 0x312e81], seat: 0x14102b },
+    ladakh_glacier: { jerseys: [0x0ea5e9, 0xe2e8f0, 0x14b8a6, 0x334155, 0x38bdf8], sticks: [0x7ce8ff, 0x5eead4, 0xf8fafc], hats: [0x0f172a, 0x0284c7, 0x14b8a6, 0x475569], seat: 0x16293d },
+    sundarbans_mud: { jerseys: [0x10b981, 0xf59e0b, 0x84cc16, 0xf8fafc, 0x059669], sticks: [0x4ade80, 0xfbbf24, 0xa3e635], hats: [0x14261c, 0x047857, 0xd97706, 0x365314], seat: 0x12261e },
+    varanasi_ghat: { jerseys: [0xf59e0b, 0xea580c, 0x4338ca, 0xdc2626, 0xfef3c7], sticks: [0xffd166, 0xff7a18, 0x818cf8], hats: [0x1e1b4b, 0xea580c, 0xf59e0b, 0x991b1b], seat: 0x201933 },
+  };
+  const crowdPal = ARENA_CROWD_PALETTES[arenaId] ?? ARENA_CROWD_PALETTES.mumbai_dockyard;
+  const skinPalette = [0xf2c9a0, 0xd9a06f, 0xb87a4b, 0x8d5524, 0xf6d5b8, 0xc68642];
+  const isMobileCrowd = typeof window !== "undefined" && (window.innerWidth <= 820 || (navigator?.maxTouchPoints ?? 0) > 1);
+  const crowdCount = isMobileCrowd ? 360 : 576;
+  const seatCount = crowdCount;
+  const armCount = crowdCount; // raised cheering arms (left/right alternating + both during hype)
+  const stickCount = Math.floor(crowdCount / 2);
+  const flagCount = 24;
+  const flashCount = 28;
+
+  // Grounded moulded stadium seats matched to exact 3-tier bleacher heights!
+  const seatGeo = new THREE.BoxGeometry(0.42, 0.34, 0.56);
+  const seatMat = new THREE.MeshStandardMaterial({ color: crowdPal.seat, roughness: 0.72, metalness: 0.18 });
+  const crowdSeats = new THREE.InstancedMesh(seatGeo, seatMat, seatCount);
+
+  // Broad-shouldered tapered torso (reads as human shoulders, never bowling pins!)
+  const torsoGeo = new THREE.CylinderGeometry(0.28, 0.20, 0.56, 7);
+  torsoGeo.scale(0.68, 1.0, 1.24);
+  const torsoMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.68, metalness: 0.1 });
   const crowd = new THREE.InstancedMesh(torsoGeo, torsoMat, crowdCount);
 
-  const headGeo = new THREE.SphereGeometry(0.175, 8, 8);
-  const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65, metalness: 0.04 });
+  // Natural head + distinct hair / cap / headgear dome
+  const headGeo = new THREE.SphereGeometry(0.165, 8, 7);
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0.04 });
   const crowdHeads = new THREE.InstancedMesh(headGeo, headMat, crowdCount);
 
-  const stickCount = Math.floor(crowdCount / 3);
-  const stickGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.48, 5);
+  const hatGeo = new THREE.SphereGeometry(0.182, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.56);
+  const hatMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, metalness: 0.12 });
+  const crowdHats = new THREE.InstancedMesh(hatGeo, hatMat, crowdCount);
+
+  // Raised cheering arms
+  const armGeo = new THREE.CapsuleGeometry(0.064, 0.28, 3, 6);
+  const armMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.68, metalness: 0.08 });
+  const crowdArms = new THREE.InstancedMesh(armGeo, armMat, armCount);
+
+  // Vivid emissive cheer batons (every 2nd fan)
+  const stickGeo = new THREE.CylinderGeometry(0.036, 0.028, 0.54, 5);
   const stickMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
   const crowdSticks = new THREE.InstancedMesh(stickGeo, stickMat, stickCount);
 
+  // 24 tall waving stadium team flags circling upper rim
+  const flagGeo = new THREE.PlaneGeometry(1.45, 0.88, 1, 1);
+  flagGeo.translate(0.72, 0, 0);
+  const flagMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+  const crowdFlags = new THREE.InstancedMesh(flagGeo, flagMat, flagCount);
+  const poleGeo = new THREE.CylinderGeometry(0.04, 0.05, 2.8, 5);
+  const flagPoles = new THREE.InstancedMesh(poleGeo, new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.35 }), flagCount);
+
+  // 28 paparazzi camera flash strobes scattered through the stands
+  const flashGeo = new THREE.PlaneGeometry(1.25, 1.25);
+  const flashMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  const crowdFlashes = new THREE.InstancedMesh(flashGeo, flashMat, flashCount);
+
   const dummy = new THREE.Object3D();
-  const jerseyPalette = [0xffb830, 0xe85d35, 0x00c8ff, 0x1ed7a0, 0xe5e7eb, 0x9b5de5, 0xff5e7e, 0xfbbf24];
-  const skinPalette = [0xf2c9a0, 0xd9a06f, 0xb87a4b, 0x8d5524, 0xf6d5b8, 0xc68642];
-  const stickPalette = [0x00e5ff, 0xffb830, 0xff4d6d, 0x4ade80, 0xc77dff];
-  const crowdMeta: Array<{ a: number; rad: number; baseY: number; phase: number; scale: number; hasStick: boolean; stickIdx: number }> = [];
+  const cTmp = new THREE.Color();
+  const crowdMeta: Array<{
+    a: number; rad: number; baseY: number; phase: number; scale: number;
+    hasStick: boolean; stickIdx: number; armSide: number; jerseyHex: number;
+  }> = [];
 
   for (let i = 0; i < crowdCount; i++) {
     const tier = i % 3;
-    const a = (i / crowdCount) * Math.PI * 2 + (tier * 0.13);
-    const rad = standR + 7.2 + tier * 3.6 + (Math.random() - 0.5) * 1.1;
-    const baseY = 0.8 + tier * 2.55;
-    const scale = 0.88 + (i % 5) * 0.06;
-    const hasStick = i % 3 === 0;
-    const stickIdx = hasStick ? Math.floor(i / 3) : -1;
-    crowdMeta.push({ a, rad, baseY, phase: Math.random() * Math.PI * 2, scale, hasStick, stickIdx });
+    const perTier = Math.ceil(crowdCount / 3);
+    const tierSlot = Math.floor(i / 3);
+    const a = (tierSlot / perTier) * Math.PI * 2 + tier * 0.09 + ((i * 7) % 11 - 5) * 0.004;
+    const innerR = standR + 5.8 + tier * 3.8;
+    const rad = innerR + 1.0 + ((i % 2) * 0.95);
+    const tierTopY = -3.6 + (2.6 + tier * 2.8) + tier * 1.4;
+    const baseY = tierTopY - 0.1 + (i % 2) * 0.52;
+    const scale = 0.88 + ((i * 3) % 7) * 0.042;
+    const hasStick = i % 2 === 0;
+    const stickIdx = hasStick ? Math.floor(i / 2) : -1;
+    const armSide = i % 2 === 0 ? 1 : -1;
+    const jerseyHex = crowdPal.jerseys[i % crowdPal.jerseys.length];
+    crowdMeta.push({ a, rad, baseY, phase: (i * 1.61803) % (Math.PI * 2), scale, hasStick, stickIdx, armSide, jerseyHex });
 
     const px = Math.cos(a) * rad;
     const pz = Math.sin(a) * rad;
-    dummy.position.set(px, baseY, pz);
+
+    // Grounded bucket seat directly beneath fan
+    dummy.position.set(px + Math.cos(a) * 0.12, baseY - 0.22, pz + Math.sin(a) * 0.12);
     dummy.rotation.set(0, -a, 0);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    crowdSeats.setMatrixAt(i, dummy.matrix);
+
+    // Broad-shouldered fan torso
+    dummy.position.set(px, baseY + 0.14 * scale, pz);
     dummy.scale.setScalar(scale);
     dummy.updateMatrix();
     crowd.setMatrixAt(i, dummy.matrix);
-    crowd.setColorAt(i, new THREE.Color(jerseyPalette[i % jerseyPalette.length]));
+    crowd.setColorAt(i, cTmp.setHex(jerseyHex));
 
-    dummy.position.set(px, baseY + 0.52 * scale, pz);
+    // Head
+    dummy.position.set(px, baseY + 0.56 * scale, pz);
     dummy.updateMatrix();
     crowdHeads.setMatrixAt(i, dummy.matrix);
-    crowdHeads.setColorAt(i, new THREE.Color(skinPalette[i % skinPalette.length]));
+    crowdHeads.setColorAt(i, cTmp.setHex(skinPalette[i % skinPalette.length]));
+
+    // Hair / Cap / Turban headgear
+    dummy.position.set(px, baseY + 0.59 * scale, pz);
+    dummy.rotation.set(0.08, -a, 0);
+    dummy.scale.setScalar(i % 7 === 0 ? 0.001 : scale); // ~14% bare/short hair variety
+    dummy.updateMatrix();
+    crowdHats.setMatrixAt(i, dummy.matrix);
+    crowdHats.setColorAt(i, cTmp.setHex(crowdPal.hats[i % crowdPal.hats.length]));
+
+    // Raised cheering arm (symmetric inward/forward pump)
+    const sideX = -Math.sin(a) * 0.28 * armSide * scale;
+    const sideZ = Math.cos(a) * 0.28 * armSide * scale;
+    dummy.position.set(px + sideX, baseY + 0.44 * scale, pz + sideZ);
+    dummy.rotation.set(armSide * -0.22, -a, 0.28);
+    dummy.scale.setScalar(scale);
+    dummy.updateMatrix();
+    crowdArms.setMatrixAt(i, dummy.matrix);
+    crowdArms.setColorAt(i, cTmp.setHex(jerseyHex));
 
     if (hasStick) {
-      dummy.position.set(px + Math.sin(a) * 0.28, baseY + 0.68 * scale, pz - Math.cos(a) * 0.28);
-      dummy.rotation.set(0.25, -a, 0.35);
+      dummy.position.set(px + sideX * 1.15, baseY + 0.72 * scale, pz + sideZ * 1.15);
+      dummy.rotation.set(0.2, -a, 0.35);
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
       crowdSticks.setMatrixAt(stickIdx, dummy.matrix);
-      crowdSticks.setColorAt(stickIdx, new THREE.Color(stickPalette[stickIdx % stickPalette.length]));
+      crowdSticks.setColorAt(stickIdx, cTmp.setHex(crowdPal.sticks[stickIdx % crowdPal.sticks.length]));
     }
   }
-  crowd.instanceMatrix.needsUpdate = true;
-  if (crowd.instanceColor) crowd.instanceColor.needsUpdate = true;
-  crowdHeads.instanceMatrix.needsUpdate = true;
-  if (crowdHeads.instanceColor) crowdHeads.instanceColor.needsUpdate = true;
-  crowdSticks.instanceMatrix.needsUpdate = true;
-  if (crowdSticks.instanceColor) crowdSticks.instanceColor.needsUpdate = true;
-  group.add(crowd, crowdHeads, crowdSticks);
+
+  const flagMeta: Array<{ a: number; rad: number; y: number; phase: number }> = [];
+  for (let i = 0; i < flagCount; i++) {
+    const a = (i / flagCount) * Math.PI * 2 + 0.1;
+    const rad = standR + 14.8;
+    const y = 9.05;
+    flagMeta.push({ a, rad, y, phase: i * 0.9 });
+    const px = Math.cos(a) * rad;
+    const pz = Math.sin(a) * rad;
+    dummy.position.set(px, y - 0.95, pz);
+    dummy.rotation.set(0, -a, 0);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    flagPoles.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(px, y, pz);
+    dummy.rotation.set(0, -a + Math.PI * 0.5, 0);
+    dummy.updateMatrix();
+    crowdFlags.setMatrixAt(i, dummy.matrix);
+    crowdFlags.setColorAt(i, cTmp.setHex(crowdPal.jerseys[i % crowdPal.jerseys.length]));
+  }
+
+  const flashMeta: Array<{ a: number; rad: number; y: number; seed: number }> = [];
+  for (let i = 0; i < flashCount; i++) {
+    const tier = i % 3;
+    const a = (i / flashCount) * Math.PI * 2 + tier * 0.42;
+    const rad = standR + 7.0 + tier * 3.6;
+    const y = -3.6 + (2.6 + tier * 2.8) + tier * 1.4 + 0.7;
+    flashMeta.push({ a, rad, y, seed: i * 3.17 });
+    dummy.position.set(Math.cos(a) * rad, y, Math.sin(a) * rad);
+    dummy.scale.setScalar(0.001);
+    dummy.updateMatrix();
+    crowdFlashes.setMatrixAt(i, dummy.matrix);
+  }
+
+  for (const im of [crowdSeats, crowd, crowdHeads, crowdHats, crowdArms, crowdSticks, crowdFlags, flagPoles, crowdFlashes]) {
+    im.instanceMatrix.needsUpdate = true;
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+  }
+  group.add(crowdSeats, crowd, crowdHeads, crowdHats, crowdArms, crowdSticks, crowdFlags, flagPoles, crowdFlashes);
+
+  let crowdHype = 0.0;
+  const triggerCrowdHype = (intensity = 1.0) => {
+    crowdHype = Math.min(1.0, Math.max(crowdHype, intensity));
+  };
 
   // === 4 COLOSSAL STADIUM FLOODLIGHT MASTS + VOLUMETRIC LIGHT CONES ===
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x222a38, roughness: 0.55, metalness: 0.55 });
@@ -1577,37 +1697,100 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: Aren
     dustPoints.rotation.y = time * 0.03;
     dustPoints.position.y = Math.sin(time * 0.6) * 0.45;
 
-    // Animated bouncing sculpted spectators + waving cheer sticks throttled to ~15 Hz!
-    if (time - lastCrowdTime >= 0.066) {
+    // Animated Audience System 2.0 (~20 Hz): ALL fans alive, cascading Mexican Wave, reactive hype & camera strobes!
+    if (time - lastCrowdTime >= 0.05) {
+      const cDt = lastCrowdTime < 0 ? 0.05 : Math.min(0.2, time - lastCrowdTime);
       lastCrowdTime = time;
-      for (let i = 0; i < crowdCount; i += 2) {
+      // Sudden Death keeps the stadium permanently buzzing!
+      const sdFloor = typeof empRingRadius === "number" && empRingRadius > 0 ? 0.62 : 0;
+      crowdHype = Math.max(sdFloor, crowdHype - cDt * 0.26);
+      const speedMult = 1.0 + crowdHype * 1.4;
+      const waveCenter = (time * 0.72) % (Math.PI * 2);
+
+      for (let i = 0; i < crowdCount; i++) {
         const m = crowdMeta[i];
-        const bounce = Math.abs(Math.sin(time * 4.5 + m.phase)) * 0.28;
+        // Smooth cascading Mexican Wave wrapping 360° around the stadium ring
+        const normA = ((m.a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        let angDiff = Math.abs(normA - waveCenter);
+        if (angDiff > Math.PI) angDiff = Math.PI * 2 - angDiff;
+        const mexWave = Math.max(0, 1 - angDiff / 0.72);
+        const bounce =
+          Math.abs(Math.sin(time * (3.6 * speedMult) + m.phase)) * (0.09 + crowdHype * 0.26) +
+          mexWave * mexWave * 0.42;
+        const lean = Math.sin(time * (3.2 * speedMult) + m.phase) * (0.05 + crowdHype * 0.09);
         const px = Math.cos(m.a) * m.rad;
         const pz = Math.sin(m.a) * m.rad;
-        dummy.position.set(px, m.baseY + bounce, pz);
-        dummy.rotation.set(0, -m.a, Math.sin(time * 3.8 + m.phase) * 0.06);
+
+        dummy.position.set(px, m.baseY + 0.14 * m.scale + bounce, pz);
+        dummy.rotation.set(0, -m.a, lean);
         dummy.scale.setScalar(m.scale);
         dummy.updateMatrix();
         crowd.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(px, m.baseY + bounce + 0.52 * m.scale, pz);
-        dummy.rotation.set(0, -m.a, 0);
+        dummy.position.set(px, m.baseY + 0.56 * m.scale + bounce, pz);
+        dummy.rotation.set(0, -m.a, lean * 0.4);
         dummy.updateMatrix();
         crowdHeads.setMatrixAt(i, dummy.matrix);
 
+        dummy.position.set(px, m.baseY + 0.59 * m.scale + bounce, pz);
+        dummy.rotation.set(0.08, -m.a, lean * 0.4);
+        dummy.scale.setScalar(i % 7 === 0 ? 0.001 : m.scale);
+        dummy.updateMatrix();
+        crowdHats.setMatrixAt(i, dummy.matrix);
+
+        // Cheering arms pump higher on wave + hype
+        const armLift = (Math.sin(time * (5.2 * speedMult) + m.phase) * 0.12 + mexWave * 0.18 + crowdHype * 0.12) * m.scale;
+        const sideX = -Math.sin(m.a) * 0.28 * m.armSide * m.scale;
+        const sideZ = Math.cos(m.a) * 0.28 * m.armSide * m.scale;
+        dummy.position.set(px + sideX, m.baseY + 0.44 * m.scale + bounce + armLift, pz + sideZ);
+        dummy.rotation.set(m.armSide * -(0.22 + mexWave * 0.25 + crowdHype * 0.18), -m.a, 0.28 + mexWave * 0.2 + crowdHype * 0.18);
+        dummy.scale.setScalar(m.scale);
+        dummy.updateMatrix();
+        crowdArms.setMatrixAt(i, dummy.matrix);
+
         if (m.hasStick) {
-          const wave = Math.sin(time * 7.2 + m.phase) * 0.55;
-          dummy.position.set(px + Math.sin(m.a) * 0.28, m.baseY + bounce + 0.72 * m.scale, pz - Math.cos(m.a) * 0.28);
+          const wave = Math.sin(time * (6.8 * speedMult) + m.phase) * (0.48 + crowdHype * 0.42);
+          dummy.position.set(px + sideX * 1.15, m.baseY + 0.72 * m.scale + bounce + armLift * 1.1, pz + sideZ * 1.15);
           dummy.rotation.set(wave * 0.35, -m.a, wave);
-          dummy.scale.setScalar(1);
+          dummy.scale.setScalar(1 + crowdHype * 0.2);
           dummy.updateMatrix();
           crowdSticks.setMatrixAt(m.stickIdx, dummy.matrix);
         }
       }
+
+      // Giant waving stadium team flags
+      for (let i = 0; i < flagCount; i++) {
+        const f = flagMeta[i];
+        const px = Math.cos(f.a) * f.rad;
+        const pz = Math.sin(f.a) * f.rad;
+        const flutter = Math.sin(time * (4.4 * speedMult) + f.phase) * (0.28 + crowdHype * 0.35);
+        dummy.position.set(px, f.y + Math.sin(time * 3 + f.phase) * 0.08, pz);
+        dummy.rotation.set(flutter * 0.4, -f.a + Math.PI * 0.5 + flutter, 0);
+        dummy.scale.setScalar(1 + crowdHype * 0.14);
+        dummy.updateMatrix();
+        crowdFlags.setMatrixAt(i, dummy.matrix);
+      }
+
+      // Stadium camera flash strobes (pop furiously during KOs & Sudden Death!)
+      const flashGate = 0.96 - crowdHype * 0.2;
+      for (let i = 0; i < flashCount; i++) {
+        const fl = flashMeta[i];
+        const s = Math.sin(time * 13.7 + fl.seed) * Math.sin(time * 7.3 + fl.seed * 1.7);
+        const on = s > flashGate;
+        dummy.position.set(Math.cos(fl.a) * fl.rad, fl.y, Math.sin(fl.a) * fl.rad);
+        dummy.rotation.set(0, -fl.a + Math.PI * 0.5, 0);
+        dummy.scale.setScalar(on ? 0.85 + crowdHype * 0.75 : 0.001);
+        dummy.updateMatrix();
+        crowdFlashes.setMatrixAt(i, dummy.matrix);
+      }
+
       crowd.instanceMatrix.needsUpdate = true;
       crowdHeads.instanceMatrix.needsUpdate = true;
+      crowdHats.instanceMatrix.needsUpdate = true;
+      crowdArms.instanceMatrix.needsUpdate = true;
       crowdSticks.instanceMatrix.needsUpdate = true;
+      crowdFlags.instanceMatrix.needsUpdate = true;
+      crowdFlashes.instanceMatrix.needsUpdate = true;
     }
 
     for (const pl of pillars) {
@@ -1842,7 +2025,7 @@ export function buildArena(arenaId: ArenaId = "mumbai_dockyard", arenaSize: Aren
     skidMesh.instanceMatrix.needsUpdate = true;
   };
 
-  return { group, craneTelegraph, craneInner, craneArm, padMeshes, sync, addSkidMark };
+  return { group, craneTelegraph, craneInner, craneArm, padMeshes, sync, triggerCrowdHype, addSkidMark };
 }
 
 export function buildMumbaiDockyard(): ArenaRig {
