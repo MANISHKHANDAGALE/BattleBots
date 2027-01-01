@@ -244,35 +244,29 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.AgXToneMapping;
-renderer.toneMappingExposure = 1.08;
+renderer.toneMappingExposure = 1.15;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b1220);
 scene.fog = new THREE.Fog(0x0b1220, 68, 195);
 
-// Studio PMREM + Dynamic CubeCamera Reflection Probe (reflects each stadium's REAL sky & neon!)
+// High-contrast studio PMREM so metallic armor, chrome & clearcoat curves gleam cleanly across all arenas!
 const pmrem = new THREE.PMREMGenerator(renderer);
-const cubeRT = new THREE.WebGLCubeRenderTarget(128, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
-const cubeCam = new THREE.CubeCamera(0.5, 120, cubeRT);
-cubeCam.position.set(0, 2.2, 0);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+const STUDIO_ENV_TEX = pmrem.fromScene(new RoomEnvironment(), 0.03).texture;
+scene.environment = STUDIO_ENV_TEX;
 
 function refreshDynamicEnvMap(): void {
-  const prevVis = previewRig.root.visible;
-  previewRig.root.visible = false;
-  cubeCam.update(renderer, scene);
-  const envRT = pmrem.fromCubemap(cubeRT.texture);
-  scene.environment = envRT.texture;
-  previewRig.root.visible = prevVis;
+  // Keep crisp studio reflections on metallic bots instead of muddy foggy stadium haze washout.
+  scene.environment = STUDIO_ENV_TEX;
 }
 
 const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 260);
 camera.position.set(0, 14, 18);
 
 // BloodStudio 3-point stadium rig: per-arena mood presets updated dynamically in switchArena()
-const hemiLight = new THREE.HemisphereLight(0xffe9c7, 0x101c2e, 0.48);
+const hemiLight = new THREE.HemisphereLight(0xffe9c7, 0x101c2e, 0.34);
 scene.add(hemiLight);
-const sun = new THREE.DirectionalLight(0xffe1ad, 1.95);
+const sun = new THREE.DirectionalLight(0xffe1ad, 2.35);
 sun.position.set(14, 26, 12);
 sun.castShadow = true;
 sun.shadow.mapSize.set(IS_MOBILE ? 1024 : 2048, IS_MOBILE ? 1024 : 2048);
@@ -286,7 +280,7 @@ sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.035;
 scene.add(sun);
 scene.add(sun.target);
-const rim = new THREE.DirectionalLight(0x22d8ff, 0.98);
+const rim = new THREE.DirectionalLight(0x22d8ff, 1.35);
 rim.position.set(-16, 11, -16);
 scene.add(rim);
 
@@ -313,8 +307,9 @@ function applyArenaLightingMood(arenaId: ArenaId): void {
   hemiLight.groundColor.setHex(m.hemiGround);
   if (scene.fog instanceof THREE.Fog) {
     scene.fog.color.setHex(m.fog);
-    scene.fog.near = m.fogNear;
-    scene.fog.far = m.fogFar;
+    // Keep foreground/midground crisp and haze-free for strong metallic/specular contrast!
+    scene.fog.near = Math.max(72, m.fogNear + 24);
+    scene.fog.far = Math.max(190, m.fogFar + 48);
   }
 }
 

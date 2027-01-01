@@ -179,20 +179,21 @@ export function loadGlbPart(
             isPainted = true;
           }
         }
-        if (tint || (isPainted && (printTex || finishCfg))) {
-          const clonedMat = mat.clone();
-          if (tint) clonedMat.color.set(tint);
-          if (isPainted && finishCfg) {
-            clonedMat.metalness = finishCfg.metalness;
-            clonedMat.roughness = finishCfg.roughness;
-          }
-          if (isPainted && printTex) {
-            clonedMat.color.set("#ffffff");
-            clonedMat.map = printTex;
-            clonedMat.needsUpdate = true;
-          }
-          mesh.material = clonedMat;
+        // Always upgrade PBR reflection contrast & normal relief so curved armor never reads flat/milky!
+        const clonedMat = mat.clone();
+        clonedMat.envMapIntensity = clonedMat.metalness > 0.45 ? 1.65 : 1.05;
+        if (clonedMat.normalMap) clonedMat.normalScale.set(1.25, 1.25);
+        if (tint) clonedMat.color.set(tint);
+        if (isPainted && finishCfg) {
+          clonedMat.metalness = finishCfg.metalness;
+          clonedMat.roughness = finishCfg.roughness;
         }
+        if (isPainted && printTex) {
+          clonedMat.color.set("#ffffff");
+          clonedMat.map = printTex;
+          clonedMat.needsUpdate = true;
+        }
+        mesh.material = clonedMat;
       }
     });
     return clone;
