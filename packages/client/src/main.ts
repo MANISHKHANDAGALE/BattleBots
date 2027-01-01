@@ -17,6 +17,7 @@ import {
   SKIN_PRINTS,
   STRINGS,
   UPPER_LIST,
+  WEAPON_SPECS,
   applyQuantizedSnapshot,
   cloneSimForPrediction,
   computeCustomWeaponStats,
@@ -923,18 +924,11 @@ function renderGarageOptions(): void {
     "phatak_wedge", "chakki_drum", "kawach_shield", "tala_flipper",
     "daant_crusher", "tesla_ram", "spike_forks", "twin_blasters", "flame_plow", "chumbak_maw", "bouncer_bumper",
   ]);
-  const RANGE_TAG: Record<string, string> = {
-    phatak_wedge: "MELEE", chakki_drum: "MELEE", kawach_shield: "MELEE",
-    tala_flipper: "MELEE", daant_crusher: "MELEE", spike_forks: "MELEE",
-    tesla_ram: "MID", flame_plow: "MID", chumbak_maw: "MID", twin_blasters: "LONG",
-    aari_saw: "MELEE", hathoda_hammer: "MELEE", chakri_bar: "MELEE", charkha_flail: "MELEE",
-    vajra_mortar: "LONG", railgun_lance: "LONG", byow_custom: "CUSTOM",
-  };
   for (const part of FRONT_LIST) {
     if (!CLEAN_BLOODSHOT_FRONTS.has(part.id)) continue;
     const btn = document.createElement("button");
     btn.className = `opt-btn${save.loadout.front === part.id ? " active" : ""}`;
-    const rTag = RANGE_TAG[part.id] ?? "MELEE";
+    const rTag = WEAPON_SPECS[part.id]?.range ?? "MELEE";
     btn.innerHTML = `<strong>${part.name} <em class="rng-tag rng-${rTag.toLowerCase()}">${rTag}</em></strong><span>${part.tagline}</span>`;
     attachStatHoverPreview(btn, { front: part.id });
     btn.onclick = () => {
@@ -956,7 +950,7 @@ function renderGarageOptions(): void {
     if (!CLEAN_BLOODSHOT_UPPERS.has(part.id)) continue;
     const btn = document.createElement("button");
     btn.className = `opt-btn${save.loadout.upper === part.id ? " active" : ""}`;
-    const rTag = RANGE_TAG[part.id] ?? "MELEE";
+    const rTag = WEAPON_SPECS[part.id]?.range ?? "MELEE";
     btn.innerHTML = `<strong>${part.name} <em class="rng-tag rng-${rTag.toLowerCase()}">${rTag}</em></strong><span>${part.tagline}</span>`;
     attachStatHoverPreview(btn, { upper: part.id });
     btn.onclick = () => {

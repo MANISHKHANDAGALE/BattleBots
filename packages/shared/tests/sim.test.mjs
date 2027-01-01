@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ARENA_LIST,
+  FRONT_LIST,
+  UPPER_LIST,
+  WEAPON_SPECS,
   SUDDEN_DEATH_SEC,
   getArenaShape,
   getSuddenDeathRingRadius,
@@ -238,4 +241,13 @@ test("smoke_canisters breaks AI lock and shock_anchors halves braced knockback",
     stepSimulation(st, 1 / 30, EMPTY_INPUT, []);
   }
   assert.ok(Math.abs(braced.bots[0].vx) < Math.abs(unbraced.bots[0].vx) * 0.65, "shock_anchors must sharply reduce knockback while braced");
+});
+
+test("WEAPON_SPECS registry covers every Front and Upper weapon with zero drift", () => {
+  for (const part of [...FRONT_LIST, ...UPPER_LIST]) {
+    assert.ok(WEAPON_SPECS[part.id], `missing WEAPON_SPECS entry for ${part.id}`);
+  }
+  assert.equal(WEAPON_SPECS.bouncer_bumper.range, "COUNTER");
+  assert.equal(WEAPON_SPECS.kawach_shield.range, "COUNTER");
+  assert.equal(WEAPON_SPECS.charkha_flail.isFlail, true);
 });

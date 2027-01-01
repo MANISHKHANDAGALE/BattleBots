@@ -1370,6 +1370,7 @@ body.high-speed::before {
 .rng-mid { background: rgba(56, 217, 245, 0.20); color: #38d9f5; border: 1px solid rgba(56, 217, 245, 0.45); }
 .rng-long { background: rgba(192, 132, 252, 0.22); color: #d8b4fe; border: 1px solid rgba(192, 132, 252, 0.45); }
 .rng-custom { background: rgba(74, 222, 128, 0.20); color: #4ade80; border: 1px solid rgba(74, 222, 128, 0.45); }
+.rng-counter { background: rgba(251, 113, 133, 0.22); color: #fda4af; border: 1px solid rgba(251, 113, 133, 0.48); }
 
 body.low-hp::after {
   content: "";

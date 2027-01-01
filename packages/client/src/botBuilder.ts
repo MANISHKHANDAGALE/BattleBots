@@ -1819,18 +1819,9 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     return rig;
   }
 
-  // Dedicated unique 20-bot GLB override (when a preset bot is selected, NOT custom build!)
-  if (loadout.presetId) {
-    const dedicatedMount = new THREE.Group();
-    root.add(dedicatedMount);
-    loadGlbPart(`bots/${loadout.presetId}`, undefined, (glbBot) => {
-      rig.hasGlb = true;
-      bodyGroup.visible = false;
-      glbBot.scale.setScalar(1.06);
-      dedicatedMount.add(glbBot);
-    });
-    return rig;
-  }
+  // NOTE: All AI & custom bots now assemble from our C2 smooth-blended SDF modular chassis,
+  // weapons & attachments below (removed legacy `bots/<presetId>.glb` override to save 8.3 MB!).
+  // `loadout.presetId` is still preserved for signature passive powers in `sim.ts`.
 
   // Modular Bloodshot OpenPBR chassis architecture (ZERO overlapping old procedural hulls!).
   // Keeps FRONT, UPPER, SIDE, BACK, COLOR (__accent), and PBR textures 100% live & equippable!

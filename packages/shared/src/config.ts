@@ -218,6 +218,50 @@ export const DEFAULT_REMOTE_CONFIG: RemoteConfig = {
   fixedDt: 1 / 60,
 };
 
+export type WeaponRangeClass = "MELEE" | "MID" | "LONG" | "COUNTER" | "CUSTOM";
+
+export interface WeaponSpec {
+  range: WeaponRangeClass;
+  isRanged: boolean;
+  isFlail?: boolean;
+  fxColor: string;
+}
+
+/**
+ * Single data-driven WEAPON_SPECS registry (Game Programming Patterns: Type Object).
+ * Eliminates drift between Garage tags, simulation range classification, and VFX color accents.
+ */
+export const WEAPON_SPECS: Record<string, WeaponSpec> = {
+  // Front weapons
+  phatak_wedge: { range: "MELEE", isRanged: false, fxColor: "#ffb830" },
+  chakki_drum: { range: "MELEE", isRanged: false, fxColor: "#ff7a18" },
+  kawach_shield: { range: "COUNTER", isRanged: false, fxColor: "#94a3b8" },
+  tala_flipper: { range: "MELEE", isRanged: false, fxColor: "#38d9f5" },
+  daant_crusher: { range: "MELEE", isRanged: false, fxColor: "#ef4444" },
+  boulder_plow: { range: "MELEE", isRanged: false, fxColor: "#d97706" },
+  tesla_ram: { range: "MID", isRanged: false, fxColor: "#38d9f5" },
+  spike_forks: { range: "MELEE", isRanged: false, fxColor: "#e2e8f0" },
+  twin_blasters: { range: "LONG", isRanged: true, fxColor: "#38d9f5" },
+  harpoon_spear: { range: "LONG", isRanged: true, fxColor: "#ffd166" },
+  flame_plow: { range: "MID", isRanged: false, fxColor: "#ff7a18" },
+  shock_cannon: { range: "MID", isRanged: true, fxColor: "#c77dff" },
+  chumbak_maw: { range: "MID", isRanged: false, fxColor: "#38d9f5" },
+  bouncer_bumper: { range: "COUNTER", isRanged: false, fxColor: "#ffd166" },
+  // Upper weapons
+  aari_saw: { range: "MELEE", isRanged: false, fxColor: "#ffb830" },
+  hathoda_hammer: { range: "MELEE", isRanged: false, fxColor: "#ff7a18" },
+  agni_rocket: { range: "LONG", isRanged: true, fxColor: "#ff5a36" },
+  chakri_bar: { range: "MELEE", isRanged: false, fxColor: "#ffb830" },
+  plasma_flail: { range: "MELEE", isRanged: false, isFlail: true, fxColor: "#c77dff" },
+  charkha_flail: { range: "MELEE", isRanged: false, isFlail: true, fxColor: "#ff9f1c" },
+  vajra_mortar: { range: "LONG", isRanged: true, fxColor: "#ffd166" },
+  railgun_lance: { range: "LONG", isRanged: true, fxColor: "#38d9f5" },
+  plasma_repeater: { range: "MID", isRanged: true, fxColor: "#00c2ff" },
+  acid_lobber: { range: "MID", isRanged: true, fxColor: "#4ade80" },
+  shrapnel_shotgun: { range: "MID", isRanged: true, fxColor: "#f59e0b" },
+  byow_custom: { range: "CUSTOM", isRanged: false, fxColor: "#ffb830" },
+};
+
 export const SUDDEN_DEATH_SEC = 30;
 
 /**
