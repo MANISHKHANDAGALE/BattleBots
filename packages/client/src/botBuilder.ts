@@ -1841,6 +1841,7 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
     mayura: "chassis_mayura",
     toofan: "chassis_toofan",
     indra: "chassis_indra",
+    hawa: "chassis_hawa",
     bijli: "chassis_toofan",
     kabadi: "chassis_lohar",
     garuda: "chassis_baagh",
@@ -1896,7 +1897,14 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
         sideGroup.add(glbSide);
       });
     }
-    const BLOODSHOT_BACKS = new Set(["nitro_thrusters", "tail_spike", "reactive_shield", "mine_layer", "cryo_vent"]);
+    if (loadout.side === "smoke_canisters") {
+      loadGlbPart("attachments/smoke_canisters", { __accent: livery.trim }, (glbSide) => {
+        hideOldSideBack();
+        glbSide.scale.setScalar(1.04);
+        sideGroup.add(glbSide);
+      });
+    }
+    const BLOODSHOT_BACKS = new Set(["nitro_thrusters", "tail_spike", "reactive_shield", "mine_layer", "cryo_vent", "shock_anchors"]);
     if (loadout.back && BLOODSHOT_BACKS.has(loadout.back)) {
       loadGlbPart(`attachments/${loadout.back}`, { __accent: livery.trim }, (glbBack) => {
         hideOldSideBack();
@@ -1927,7 +1935,7 @@ export function buildBotRig(loadout: BotLoadout): BotRig {
       });
     }
     // Upgrade remaining FRONT & UPPER weapons with beveled Bloodshot OpenPBR GLBs (aligned flush forward!)
-    const BLOODSHOT_EXTRA_FRONT = new Set(["kawach_shield", "spike_forks", "twin_blasters", "flame_plow", "chumbak_maw"]);
+    const BLOODSHOT_EXTRA_FRONT = new Set(["kawach_shield", "spike_forks", "twin_blasters", "flame_plow", "chumbak_maw", "bouncer_bumper"]);
     if (BLOODSHOT_EXTRA_FRONT.has(loadout.front)) {
       loadGlbPart(`weapons/${loadout.front}`, { __accent: livery.trim }, (glbFront) => {
         frontGroup.clear();
@@ -1956,7 +1964,8 @@ export function syncBotRig(rig: BotRig, bot: BotState, time: number): void {
   rig.root.visible = bot.alive;
   if (!bot.alive) return;
 
-  rig.root.position.set(bot.x, bot.y, bot.z);
+  const hoverBob = bot.loadout.body === "hawa" ? 0.26 + Math.sin(time * 5.2) * 0.055 : 0;
+  rig.root.position.set(bot.x, bot.y + hoverBob, bot.z);
   rig.root.rotation.y = -bot.angle;
   // Pitch/roll body tilt when accelerating or airborne from a Flipper toss!
   const fwdSpeed = bot.vx * Math.cos(bot.angle) + bot.vz * Math.sin(bot.angle);

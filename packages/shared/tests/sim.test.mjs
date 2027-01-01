@@ -194,3 +194,48 @@ test("Hysteresis FSM AI switches to EVADE_HAZARD under crane drop and respects R
   const apexMag = Math.hypot(apexIn.moveX, apexIn.moveZ);
   assert.ok(apexMag > rookieMag, `APEX steering (${apexMag.toFixed(2)}) should exceed ROOKIE (${rookieMag.toFixed(2)})`);
 });
+
+test("bouncer_bumper reflects front projectiles back toward shooter", () => {
+  const defenderLoadout = { body: "lohar", front: "bouncer_bumper", upper: "aari_saw", garage: "agni" };
+  const state = createMatchState(defenderLoadout, "DEF", "mumbai_dockyard", "standard", 55);
+  const def = state.bots[0];
+  def.x = 0; def.z = 0; def.angle = 0; def.deployTimer = 0;
+  const hpBefore = def.hp;
+  state.projectiles.push({
+    id: "p_test", ownerId: "ai_0",
+    x: 0.4, y: 0.65, z: 0, vx: -18, vz: 0, life: 1.5, damage: 20, knockback: 10, color: "#ff5a36",
+  });
+  stepSimulation(state, 1 / 30, EMPTY_INPUT, []);
+  const reflected = state.projectiles.find((p) => p.id === "p_test");
+  assert.ok(reflected, "bouncer_bumper must keep reflected projectile alive");
+  assert.equal(reflected.ownerId, def.id, "reflected projectile owner must flip to defender");
+  assert.ok(reflected.vx > 18, "reflected projectile must reverse & accelerate");
+  assert.equal(def.hp, hpBefore, "defender must take zero damage from reflected hit");
+});
+
+test("smoke_canisters breaks AI lock and shock_anchors halves braced knockback", () => {
+  const smokeLoadout = { body: "hawa", front: "phatak_wedge", upper: "aari_saw", side: "smoke_canisters", back: "shock_anchors", garage: "bijli" };
+  const state = createMatchState(smokeLoadout, "ME", "sundarbans_mud", "standard", 77);
+  const me = state.bots[0];
+  const ai = state.bots[1];
+  me.deployTimer = 0; ai.deployTimer = 0;
+  me.x = 0; me.z = 0; me.vx = 0; me.vz = 0;
+  ai.x = 6; ai.z = 0;
+  stepSimulation(state, 1 / 30, { ...EMPTY_INPUT, sideAction: true }, []);
+  assert.ok((me.smokeTimer ?? 0) > 2.5, "smoke_canisters must activate smokeTimer");
+
+  // AI should ignore smoked bot when it is the only opponent
+  state.bots = [me, ai];
+  const aiIn = computeAiInput(ai, state, { arenaRadius: 23, pitRadius: 23, bowlGravity: 1, friction: 3.1, matchDuration: 150, burstHpThreshold: 0.18, burstHitDamage: 20, clutchHpThreshold: 0.25, padSpawnInterval: 7.5, craneCooldown: 10, fixedDt: 1 / 60 });
+  assert.equal(aiIn.attack, false, "AI must not attack smoked target");
+
+  // Verify shock_anchors halves knockback when braced vs unbraced
+  const unbraced = createMatchState({ body: "hawa", front: "phatak_wedge", upper: "aari_saw", back: "none", garage: "agni" }, "U", "jaipur_stepwell", "standard", 88);
+  const braced = createMatchState({ body: "hawa", front: "phatak_wedge", upper: "aari_saw", back: "shock_anchors", garage: "agni" }, "B", "jaipur_stepwell", "standard", 88);
+  for (const st of [unbraced, braced]) {
+    st.bots[0].x = 0; st.bots[0].z = 0; st.bots[0].vx = 0; st.bots[0].vz = 0; st.bots[0].angle = Math.PI; st.bots[0].deployTimer = 0;
+    st.projectiles.push({ id: "k1", ownerId: "ai_0", x: 0.3, y: 0.65, z: 0, vx: -18, vz: 0, life: 1.5, damage: 12, knockback: 18, color: "#fff" });
+    stepSimulation(st, 1 / 30, EMPTY_INPUT, []);
+  }
+  assert.ok(Math.abs(braced.bots[0].vx) < Math.abs(unbraced.bots[0].vx) * 0.65, "shock_anchors must sharply reduce knockback while braced");
+});

@@ -144,6 +144,19 @@ export const BODY_PARTS: Record<BodyId, PartDef<BodyId>> = {
     cooldown: 0,
     archetypeHint: "deewar",
   },
+  hawa: {
+    id: "hawa",
+    name: "Hawa Hover",
+    tagline: "Omni-drift repulsor chassis (mud-immune)",
+    cost: 0,
+    hpBonus: 102,
+    speedBonus: 14.2,
+    massBonus: 0.88,
+    knockbackBonus: 1.04,
+    damageBonus: 1.12,
+    cooldown: 0,
+    archetypeHint: "hamla",
+  },
   gizmo: {
     id: "gizmo",
     name: "Gizmo Pro CAD",
@@ -315,6 +328,18 @@ export const FRONT_PARTS: Record<FrontId, PartDef<FrontId>> = {
     damageBonus: 1.04,
     cooldown: 0.68,
     archetypeHint: "tikau",
+  },
+  bouncer_bumper: {
+    id: "bouncer_bumper",
+    name: "Bouncer Bumper",
+    tagline: "Reflects front projectiles + pinball bounce!",
+    hpBonus: 24,
+    speedBonus: -0.1,
+    massBonus: 0.22,
+    knockbackBonus: 1.48,
+    damageBonus: 0.92,
+    cooldown: 0.6,
+    archetypeHint: "deewar",
   },
 };
 
@@ -595,7 +620,7 @@ export const SKIN_FINISHES: Array<{ id: import("./types.js").SkinFinishId; name:
 ];
 
 export const SIDE_PARTS: Array<{
-  id: "none" | "side_skirts" | "spike_rails" | "blade_wings" | "taser_coils" | "grappler_hook" | "flame_jets" | "buzz_saws";
+  id: "none" | "side_skirts" | "spike_rails" | "blade_wings" | "taser_coils" | "grappler_hook" | "flame_jets" | "buzz_saws" | "smoke_canisters";
   name: string;
   tagline: string;
   hpBonus: number;
@@ -609,15 +634,23 @@ export const SIDE_PARTS: Array<{
   { id: "grappler_hook", name: "Grappler Hook", tagline: "[F] 17m harpoon yank + 1.15s paralyze!", hpBonus: 8, speedBonus: 0.0 },
   { id: "flame_jets", name: "Flame Jets", tagline: "[F] 6.8m inferno blast + stagger", hpBonus: 4, speedBonus: 0.3 },
   { id: "buzz_saws", name: "Mini Buzzsaws", tagline: "[F] Shred dash lunge + 5.4m slice", hpBonus: 6, speedBonus: -0.1 },
+  { id: "smoke_canisters", name: "Smoke Canisters", tagline: "[F] 3.2s lock-breaker veil + dash back!", hpBonus: 6, speedBonus: 0.3 },
 ];
 
-export const BACK_PARTS: Array<{ id: "none" | "nitro_thrusters" | "tail_spike" | "reactive_shield" | "mine_layer" | "cryo_vent"; name: string; tagline: string; hpBonus: number; speedBonus: number }> = [
+export const BACK_PARTS: Array<{
+  id: "none" | "nitro_thrusters" | "tail_spike" | "reactive_shield" | "mine_layer" | "cryo_vent" | "shock_anchors";
+  name: string;
+  tagline: string;
+  hpBonus: number;
+  speedBonus: number;
+}> = [
   { id: "none", name: "Stock Rear", tagline: "Clean rear profile", hpBonus: 0, speedBonus: 0.3 },
   { id: "nitro_thrusters", name: "Nitro Thrusters", tagline: "+Speed & stronger dash!", hpBonus: 0, speedBonus: 1.2 },
   { id: "tail_spike", name: "Tail Spike", tagline: "Punishes rear flankers", hpBonus: 10, speedBonus: 0.1 },
   { id: "reactive_shield", name: "Reactive Shield", tagline: "+24 HP rear armor", hpBonus: 24, speedBonus: -0.4 },
   { id: "mine_layer", name: "Mine Layer", tagline: "Drops mini-mine on Dash (5s CD)", hpBonus: 6, speedBonus: 0.1 },
   { id: "cryo_vent", name: "Cryo Vent", tagline: "Frost trail slows pursuers -24%", hpBonus: 4, speedBonus: 0.4 },
+  { id: "shock_anchors", name: "Shock Anchors", tagline: "-52% knockback when braced + 12% ranged DMG", hpBonus: 18, speedBonus: -0.45 },
 ];
 
 export const BODY_LIST = Object.values(BODY_PARTS);

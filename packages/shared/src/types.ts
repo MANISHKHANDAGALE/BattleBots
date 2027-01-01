@@ -22,6 +22,7 @@ export type BodyId =
   | "mayura"
   | "toofan"
   | "indra"
+  | "hawa"
   | "bijli"
   | "kabadi"
   | "garuda"
@@ -49,7 +50,8 @@ export type FrontId =
   | "harpoon_spear"
   | "flame_plow"
   | "shock_cannon"
-  | "chumbak_maw";
+  | "chumbak_maw"
+  | "bouncer_bumper";
 export type UpperId =
   | "aari_saw"
   | "hathoda_hammer"
@@ -80,8 +82,16 @@ export type SideId =
   | "taser_coils"
   | "grappler_hook"
   | "flame_jets"
-  | "buzz_saws";
-export type BackId = "none" | "nitro_thrusters" | "tail_spike" | "reactive_shield" | "mine_layer" | "cryo_vent";
+  | "buzz_saws"
+  | "smoke_canisters";
+export type BackId =
+  | "none"
+  | "nitro_thrusters"
+  | "tail_spike"
+  | "reactive_shield"
+  | "mine_layer"
+  | "cryo_vent"
+  | "shock_anchors";
 
 export interface BotLoadout {
   presetId?: string; // When set, renders the dedicated unique 3D GLB from /assets/models/bots/<presetId>.glb
@@ -162,6 +172,7 @@ export interface BotState {
   spinVel?: number;
   dashMineCd?: number;
   cryoSlowTimer?: number;
+  smokeTimer?: number;
   aiState?: AiTacticState;
   aiStateTimer?: number;
   empRingTickCd?: number;

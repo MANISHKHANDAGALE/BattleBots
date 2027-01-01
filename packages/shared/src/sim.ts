@@ -459,11 +459,11 @@ export function computeAiInput(bot: BotState, state: SimulationState, cfg: Remot
   const empRingR =
     state.mode !== "training" ? getSuddenDeathRingRadius(state.timeRemaining, state.arenaSize, cfg.arenaRadius) : null;
 
-  // Find nearest alive target
+  // Find nearest alive non-smoked target (smoke_canisters breaks AI lock!)
   let target: BotState | null = null;
   let bestDist = Infinity;
   for (const other of state.bots) {
-    if (!other.alive || other.id === bot.id) continue;
+    if (!other.alive || other.id === bot.id || (other.smokeTimer ?? 0) > 0) continue;
     const d = Math.hypot(other.x - bot.x, other.z - bot.z);
     if (d < bestDist) {
       bestDist = d;
@@ -808,8 +808,10 @@ function applyDamage(
   const TTK_SCALE = 0.62;
   const dmg = Math.max(1, Math.round(amount * shieldMult * armorMult * fairnessMult * closeCounterMult * TTK_SCALE));
   target.hp = Math.max(0, target.hp - dmg);
-  target.vx += (kbX * shieldMult * (flankTag === "BLOCK" ? 0.55 : 1.0)) / Math.max(0.7, target.stats.mass);
-  target.vz += (kbZ * shieldMult * (flankTag === "BLOCK" ? 0.55 : 1.0)) / Math.max(0.7, target.stats.mass);
+  const bracedAnchor = target.loadout.back === "shock_anchors" && Math.hypot(target.vx, target.vz) < 4.8;
+  const kbAnchorMult = bracedAnchor ? 0.48 : 1.0;
+  target.vx += (kbX * shieldMult * kbAnchorMult * (flankTag === "BLOCK" ? 0.55 : 1.0)) / Math.max(0.7, target.stats.mass);
+  target.vz += (kbZ * shieldMult * kbAnchorMult * (flankTag === "BLOCK" ? 0.55 : 1.0)) / Math.max(0.7, target.stats.mass);
   // Angular spin impulse on side-swipes & heavy hits (Physics for Game Developers)
   if (attacker) {
     const fwdX = Math.cos(target.angle);
@@ -818,7 +820,7 @@ function applyDamage(
     const rz = (attacker.z - target.z) * 0.45;
     const torque = (rx * kbZ - rz * kbX) / Math.max(0.8, target.stats.mass * 1.4);
     const bias = Math.abs(fwdX * kbZ - fwdZ * kbX) * 0.08 * (torque >= 0 ? 1 : -1);
-    target.spinVel = Math.max(-9.5, Math.min(9.5, (target.spinVel ?? 0) + (torque * 0.14 + bias) * shieldMult));
+    target.spinVel = Math.max(-9.5, Math.min(9.5, (target.spinVel ?? 0) + (torque * 0.14 + bias) * shieldMult * (bracedAnchor ? 0.35 : 1.0)));
   }
   // Subtle physical spin-kick torque on side impacts
   if (isHeavy) {
@@ -1148,7 +1150,7 @@ export function stepSimulation(
       if (Math.abs(gust) > 0.65) {
         bot.vx += gust * 2.2 * dt;
       }
-    } else if (state.arenaId === "sundarbans_mud" && distFromCenter > 13.5) {
+    } else if (state.arenaId === "sundarbans_mud" && distFromCenter > 13.5 && bot.loadout.body !== "hawa") {
       // Heavy outer mud bog slows flankers drifting too wide
       const drag = Math.exp(-2.1 * dt);
       bot.vx *= drag;
@@ -1182,6 +1184,7 @@ export function stepSimulation(
       ((bot.cryoSlowTimer ?? 0) > 0 ? 0.76 : 1);
     if ((bot.cryoSlowTimer ?? 0) > 0) bot.cryoSlowTimer = Math.max(0, (bot.cryoSlowTimer ?? 0) - dt);
     if ((bot.dashMineCd ?? 0) > 0) bot.dashMineCd = Math.max(0, (bot.dashMineCd ?? 0) - dt);
+    if ((bot.smokeTimer ?? 0) > 0) bot.smokeTimer = Math.max(0, (bot.smokeTimer ?? 0) - dt);
 
     // Passive Cryo Vent frost trail slows pursuing enemies directly behind!
     if (bot.loadout.back === "cryo_vent") {
@@ -1374,6 +1377,15 @@ export function stepSimulation(
               applyDamage(other, bot, 22, (dx / Math.max(0.1, d)) * 11, (dz / Math.max(0.1, d)) * 11, true, events, cfg);
             }
           }
+        } else if (sType === "smoke_canisters") {
+          bot.sideCd = 8.0;
+          bot.smokeTimer = 3.2;
+          bot.vx += -Math.cos(bot.angle) * 6.2;
+          bot.vz += -Math.sin(bot.angle) * 6.2;
+          events.push({ type: "ringWave", x: bot.x, z: bot.z, color: "#cbd5e1", maxRadius: 4.5 });
+          events.push({ type: "sparks", x: bot.x, y: 0.7, z: bot.z, color: "#e2e8f0", count: 16, speed: 5.2 });
+          events.push({ type: "soundEvent", cue: "dash" });
+          events.push({ type: "floatingText", x: bot.x, y: 2.2, z: bot.z, text: "SMOKE OUT!", color: "#e2e8f0", scale: 1.1 });
         } else {
           // Stock / skirts / spikes / wings: crisp deflect burst!
           bot.dashShieldTimer = 0.85;
@@ -1459,7 +1471,8 @@ export function stepSimulation(
         const RANGED_FRONT = new Set(["twin_blasters", "harpoon_spear", "shock_cannon", "flame_plow"]);
         const RANGED_UPPER = new Set(["agni_rocket", "vajra_mortar", "railgun_lance", "plasma_repeater", "acid_lobber"]);
         const isDualRanged = RANGED_FRONT.has(bot.loadout.front) && RANGED_UPPER.has(bot.loadout.upper);
-        const rangedBusMult = isDualRanged ? 0.78 : 1.0;
+        const anchorDmgBoost = bot.loadout.back === "shock_anchors" && RANGED_UPPER.has(bot.loadout.upper) ? 1.12 : 1.0;
+        const rangedBusMult = (isDualRanged ? 0.78 : 1.0) * anchorDmgBoost;
         const rangedCdMult = isDualRanged ? 1.32 : 1.0;
         bot.attackCd = (cw ? cw.cooldown : upper.cooldown) * rangedCdMult * (bot.overdriveTimer > 0 ? 0.72 : 1);
         bot.attackAnimTimer = 0.28;
@@ -1980,7 +1993,8 @@ export function stepSimulation(
         const relVz = b.vz - a.vz;
         const relAlongNormal = relVx * nx + relVz * nz;
         if (relAlongNormal < 0) {
-          const restitution = 0.84;
+          const restitution =
+            a.loadout.front === "bouncer_bumper" || b.loadout.front === "bouncer_bumper" ? 1.18 : 0.84;
           const jImp = (-(1 + restitution) * relAlongNormal) / (1 / a.stats.mass + 1 / b.stats.mass);
           a.vx -= (jImp / a.stats.mass) * nx;
           a.vz -= (jImp / a.stats.mass) * nz;
@@ -2110,6 +2124,21 @@ export function stepSimulation(
         if (segDistSq(prevX, prevZ, p.x, p.z, bot.x, bot.z) < rr * rr) {
           const owner = state.bots.find((b) => b.id === p.ownerId) ?? null;
           const speed = Math.hypot(p.vx, p.vz) || 1;
+          const incomingDot = (p.vx / speed) * Math.cos(bot.angle) + (p.vz / speed) * Math.sin(bot.angle);
+          if (bot.loadout.front === "bouncer_bumper" && incomingDot < -0.22) {
+            // Kinetic projectile reflector: bounce back at shooter ×1.18 speed!
+            p.ownerId = bot.id;
+            p.vx = -p.vx * 1.18;
+            p.vz = -p.vz * 1.18;
+            p.color = "#ffd166";
+            p.life = Math.max(p.life, 1.35);
+            events.push({ type: "ringWave", x: bot.x, z: bot.z, color: "#ffd166", maxRadius: 2.8 });
+            events.push({ type: "sparks", x: p.x, y: p.y, z: p.z, color: "#ffd166", count: 10, speed: 6.5 });
+            events.push({ type: "floatingText", x: bot.x, y: 2.2, z: bot.z, text: "REFLECT!", color: "#ffd166", scale: 1.05 });
+            events.push({ type: "soundEvent", cue: "hit_light" });
+            hit = false;
+            break;
+          }
           applyDamage(
             bot,
             owner,

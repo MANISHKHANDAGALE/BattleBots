@@ -95,7 +95,7 @@ function makeDefaultCallsign(): string {
 const SAVE_KEY = "jugaad_wars_save_v3";
 
 function loadSave(): SaveData {
-  const HERO_UNLOCKS: BodyId[] = ["lohar", "baagh", "gajraj", "mayura", "toofan", "indra"] as BodyId[];
+  const HERO_UNLOCKS: BodyId[] = ["lohar", "baagh", "gajraj", "mayura", "toofan", "indra", "hawa"] as BodyId[];
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
@@ -884,7 +884,7 @@ function renderGarageOptions(): void {
 
   bodyOptionsEl.innerHTML = "";
   // Only show clean Bloodshot modular chassis in the Garage (hide old legacy un-revamped hulls!)
-  const CLEAN_BLOODSHOT_BODIES = new Set<string>(["lohar", "baagh", "gajraj", "mayura", "toofan", "indra"]);
+  const CLEAN_BLOODSHOT_BODIES = new Set<string>(["lohar", "baagh", "gajraj", "mayura", "toofan", "indra", "hawa"]);
   const BODY_PREVIEW_IMG: Record<string, string> = {
     lohar: "./assets/previews/heroes/lohar.webp",
     baagh: "./assets/previews/robowars/baagh.webp",
@@ -892,6 +892,7 @@ function renderGarageOptions(): void {
     mayura: "./assets/previews/heroes/mayura.webp",
     toofan: "./assets/previews/heroes/toofan.webp",
     indra: "./assets/previews/heroes/indra.webp",
+    hawa: "./assets/previews/heroes/hawa.webp",
   };
   for (const part of BODY_LIST) {
     if (!CLEAN_BLOODSHOT_BODIES.has(part.id)) continue;
@@ -925,7 +926,7 @@ function renderGarageOptions(): void {
   frontOptionsEl.innerHTML = "";
   const CLEAN_BLOODSHOT_FRONTS = new Set<string>([
     "phatak_wedge", "chakki_drum", "kawach_shield", "tala_flipper",
-    "daant_crusher", "tesla_ram", "spike_forks", "twin_blasters", "flame_plow", "chumbak_maw",
+    "daant_crusher", "tesla_ram", "spike_forks", "twin_blasters", "flame_plow", "chumbak_maw", "bouncer_bumper",
   ]);
   const RANGE_TAG: Record<string, string> = {
     phatak_wedge: "MELEE", chakki_drum: "MELEE", kawach_shield: "MELEE",
@@ -2268,7 +2269,9 @@ function animate(now: number): void {
     arena.sync(sim.pads, sim.crane, elapsed, sim.pillars, sim.crates, sim.mines, sim.boostStrips, empRingR);
     aimReticle.visible = phase === "battle";
     const lockedBot =
-      phase === "battle" && lockedTargetId ? sim.bots.find((b) => b.id === lockedTargetId && b.alive) : null;
+      phase === "battle" && lockedTargetId
+        ? sim.bots.find((b) => b.id === lockedTargetId && b.alive && (b.smokeTimer ?? 0) <= 0)
+        : null;
     if (lockedTargetId && !lockedBot) lockedTargetId = null;
     lockRing.visible = Boolean(lockedBot);
     if (lockedBot) {
@@ -2490,6 +2493,9 @@ function animate(now: number): void {
         }
         if (hpRatio < 0.22 && Math.random() < 0.65) {
           feedback.emit([{ type: "sparks", x: b.x, y: b.y + 0.82, z: b.z, color: "#38d9f5", count: 3, speed: 4.8 }]);
+        }
+        if ((b.smokeTimer ?? 0) > 0) {
+          feedback.spawnSmoke(b.x + (Math.random() - 0.5) * 1.4, b.y + 0.72, b.z + (Math.random() - 0.5) * 1.4, "#cbd5e1", 2, 0.95, 1.85);
         }
       }
     }
